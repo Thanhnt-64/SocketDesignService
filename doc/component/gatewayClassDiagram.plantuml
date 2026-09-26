@@ -1,0 +1,72 @@
+@startuml
+title Gateway ECU - Class Diagram
+
+class Gateway {
+    - UdsServer udsServer
+    - SomeIpClient someIpClient
+    - Router router
+
+    + start()
+}
+
+class UdsServer {
+    - int port
+    + start()
+    + receive() : UdsMessage
+    + send(response : UdsMessage)
+}
+
+class SomeIpClient {
+    - string ip
+    - int port
+
+    + send(req : SomeIpMessage)
+    + receive() : SomeIpMessage
+}
+
+class Router {
+    - map routingTable
+
+    + route(msg : UdsMessage) : RouteInfo
+}
+
+class RouteInfo {
+    + serviceId
+    + methodId
+    + targetEcu
+}
+
+class UdsHandler {
+    + handle(msg : UdsMessage) : SomeIpMessage
+}
+
+class ResponseBuilder {
+    + build(udsReq : UdsMessage, someIpRes : SomeIpMessage) : UdsMessage
+}
+
+class UdsMessage {
+    + serviceId
+    + data
+}
+
+class SomeIpMessage {
+    + serviceId
+    + methodId
+    + payload
+}
+
+Gateway --> UdsServer
+Gateway --> SomeIpClient
+Gateway --> Router
+Gateway --> UdsHandler
+Gateway --> ResponseBuilder
+
+UdsHandler --> Router
+UdsHandler --> SomeIpClient
+
+ResponseBuilder --> UdsMessage
+ResponseBuilder --> SomeIpMessage
+
+Router --> RouteInfo
+
+@enduml

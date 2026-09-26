@@ -1,0 +1,46 @@
+@startuml
+
+class Message {
+    +int what
+    +void* obj
+    +Handler* target
+
+    +static Message* obtain()
+    +static Message* obtain(Handler* h, int what, void* obj)
+    +void sendToTarget()
+}
+
+class MessageQueue {
+    -queue<Message*> queue
+    -mutex mtx
+    -condition_variable cv
+
+    +void enqueueMessage(Message* msg)
+    +Message* next()
+}
+
+class Looper {
+    -MessageQueue* queue
+    -bool running
+
+    +static Looper* prepare()
+    +static Looper* myLooper()
+    +void loop()
+    +void quit()
+}
+
+class Handler {
+    -MessageQueue* queue
+
+    +Handler()
+    +void sendMessage(Message* msg)
+    +Message* obtainMessage(int what, void* obj)
+    +virtual void handleMessage(Message* msg)
+    +void dispatchMessage(Message* msg)
+}
+
+Message --> Handler : target
+Handler --> MessageQueue : enqueue
+Looper --> MessageQueue : loop()
+
+@enduml

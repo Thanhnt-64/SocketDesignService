@@ -1,0 +1,47 @@
+@startuml
+title Gateway ECU - Object Diagram
+
+object gateway
+
+object udsServer {
+  port = 5000
+}
+
+object someIpClient {
+  ip = 127.0.0.1
+  port = 6000
+}
+
+object router
+
+object udsHandler
+object responseBuilder
+
+object routeInfo1 {
+  serviceId = 0x1234
+  methodId = 0x0001
+  targetEcu = Engine
+}
+
+object routeInfo2 {
+  serviceId = 0x1234
+  methodId = 0x0002
+  targetEcu = Engine
+}
+
+' relationships
+gateway --> udsServer
+gateway --> someIpClient
+gateway --> router
+gateway --> udsHandler
+gateway --> responseBuilder
+
+router --> routeInfo1
+router --> routeInfo2
+
+udsHandler --> router
+udsHandler --> someIpClient
+
+responseBuilder --> udsServer
+
+@enduml
