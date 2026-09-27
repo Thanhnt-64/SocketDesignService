@@ -1,17 +1,26 @@
-#ifndef __HANDLER__
-#define __HANDLER__
+#pragma once
+
 #include "Looper.h"
 #include "Message.h"
-#include "MessageQueue.h"
 
-class Handler{
+#include <string>
+
+class Handler {
 public:
-    Handler(Looper& looper) : looper(looper);
-    void handleMessage();
-    Meassage obtainMessage(int what, void *obj);
-    void sendMessage(Message* msg);
-    void dispatchMessage(Message *msg);
+    explicit Handler(Looper& looper);
+    virtual ~Handler() = default;
 
+    Handler(const Handler&) = delete;
+    Handler& operator=(const Handler&) = delete;
+
+    void sendMessage(int what, std::string payload = {});
+    void sendMessage(Message msg);
+
+    virtual void handleMessage(const Message& msg) = 0;
+
+protected:
+    Looper& looper() { return looper_; }
+
+private:
+    Looper& looper_;
 };
-
-#endif // __HANDLER__

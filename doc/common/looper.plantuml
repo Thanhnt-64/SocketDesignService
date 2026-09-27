@@ -1,46 +1,41 @@
 @startuml
+title Looper-Handler V1 (implemented)
 
 class Message {
-    +int what
-    +void* obj
-    +Handler* target
-
-    +static Message* obtain()
-    +static Message* obtain(Handler* h, int what, void* obj)
-    +void sendToTarget()
+  +int what
+  +string payload
+  +Handler* target
 }
 
 class MessageQueue {
-    -queue<Message*> queue
-    -mutex mtx
-    -condition_variable cv
-
-    +void enqueueMessage(Message* msg)
-    +Message* next()
+  -queue<Message> queue_
+  -mutex mtx_
+  -condition_variable cv_
+  -bool quitting_
+  +void enqueue(Message msg)
+  +optional<Message> next()
+  +void quit()
 }
 
 class Looper {
-    -MessageQueue* queue
-    -bool running
-
-    +static Looper* prepare()
-    +static Looper* myLooper()
-    +void loop()
-    +void quit()
+  -MessageQueue queue_
+  -atomic<bool> running_
+  +void loop()
+  +void quit()
+  +MessageQueue& getQueue()
 }
 
-class Handler {
-    -MessageQueue* queue
-
-    +Handler()
-    +void sendMessage(Message* msg)
-    +Message* obtainMessage(int what, void* obj)
-    +virtual void handleMessage(Message* msg)
-    +void dispatchMessage(Message* msg)
+abstract class Handler {
+  -Looper& looper_
+  +Handler(Looper& looper)
+  +void sendMessage(int what, string payload)
+  +void sendMessage(Message msg)
+  +{abstract} void handleMessage(const Message& msg)
 }
 
+Looper *-- MessageQueue
+Handler --> Looper
 Message --> Handler : target
-Handler --> MessageQueue : enqueue
-Looper --> MessageQueue : loop()
-
+Handler ..> MessageQueue : enqueue
+Looper ..> Handler : handleMessage()
 @enduml

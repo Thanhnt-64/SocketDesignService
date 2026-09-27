@@ -29,18 +29,24 @@ void Driver::doRead(std::shared_ptr<Session> session) {
     auto buf = std::make_shared<std::vector<char>>(1024);
     session->socket->async_read_some(asio::buffer(*buf),
         [this, session, buf](const std::error_code& ec, std::size_t len) {
-            if (!ec) {
-                std::string msg(buf->data(), len);
-                handleMessage(session, msg);
-                doRead(session);
-            } else {
-                std::cerr << "Read error: " << ec.message() << "\n";
-                if (!session->serviceName.empty()) {
-                    unregisterService(session->serviceName);
-                }
-                sessions_.erase(session->id);
+        if (!ec) {
+            std::string msg(buf->data(), len);
+            handleMessage(session, msg);
+            doRead(session);
+        } else if (ec == asio::error::eof) {
+            std::cout << "Connection closed by peer, id=" << session->id << "\n";
+            if (!session->serviceName.empty()) {
+                unregisterService(session->serviceName);
             }
-        });
+            sessions_.erase(session->id);
+        } else {
+            std::cerr << "Read error: " << ec.message() << "\n";
+            if (!session->serviceName.empty()) {
+                unregisterService(session->serviceName);
+            }
+            sessions_.erase(session->id);
+        }
+    });
 }
 
 void Driver::handleMessage(std::shared_ptr<Session> session, const std::string& msg) {

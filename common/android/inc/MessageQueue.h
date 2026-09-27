@@ -1,14 +1,21 @@
-#ifndef __MESSAGEQUEUE_
-#define __MESSAGEQUEUE_
+#pragma once
+
+#include "Message.h"
+
+#include <condition_variable>
+#include <mutex>
+#include <optional>
 #include <queue>
+
 class MessageQueue {
-    std::queue<Message> mQueue;
-    std::mutex mtx;
-    std::condition_variable cv;
-
 public:
-    void enQueue(Message* msg);
-    Message* next();
-};
+    void enqueue(Message msg);
+    std::optional<Message> next();
+    void quit();
 
-#endif //__MESSAGEQUEUE_
+private:
+    std::queue<Message> queue_;
+    std::mutex mtx_;
+    std::condition_variable cv_;
+    bool quitting_ = false;
+};

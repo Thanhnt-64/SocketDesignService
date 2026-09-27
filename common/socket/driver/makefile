@@ -1,5 +1,5 @@
 CXX = g++
-CXXFLAGS = -std=c++17 -Wall -O2 -I"/home/thanh/UDS/common/asio/include"
+CXXFLAGS = -std=c++17 -Wall -O2 -I../../asio/include
 LDFLAGS = -lpthread
 
 SRCS = Driver.cpp main.cpp

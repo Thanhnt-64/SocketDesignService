@@ -1,14 +1,16 @@
-#ifndef __LOOPER__
-#define __LOOPER__
+#pragma once
+
+#include "MessageQueue.h"
+
+#include <atomic>
 
 class Looper {
-private:
-    MessageQueue *queue;
-    bool running;
-    Looper* prepare();
-    Looper* myLooper();
+public:
     void loop();
     void quit();
-};
+    MessageQueue& getQueue();
 
-#endif // __LOOPER__
+private:
+    MessageQueue queue_;
+    std::atomic<bool> running_{false};
+};
