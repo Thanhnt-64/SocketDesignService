@@ -1,0 +1,154 @@
+@startuml looper_v1_minimal
+title V1 — Minimal (khuyen nghi cho Socket IPC)
+
+class Message {
+  +int what
+  +string payload
+  +Handler* target
+}
+
+class MessageQueue {
+  -queue<Message> queue
+  -mutex mtx
+  -condition_variable cv
+  -bool quitting
+  +void enqueue(Message msg)
+  +Message next()
+  +void quit()
+}
+
+class Looper {
+  -MessageQueue queue
+  -atomic<bool> running
+  +void loop()
+  +void quit()
+  +MessageQueue& getQueue()
+}
+
+class Handler {
+  -Looper& looper
+  +Handler(Looper& looper)
+  +void sendMessage(int what, string payload)
+  +{abstract} void handleMessage(const Message& msg)
+}
+
+Looper *-- MessageQueue
+Handler --> Looper : bind 1-N
+Message --> Handler : target
+Handler ..> MessageQueue : enqueue
+Looper ..> Handler : handleMessage()
+
+note right of Handler
+  Moi service 1 Looper / 1 thread.
+  Socket stub chi goi sendMessage().
+  Khong ThreadLocal, khong Message pool.
+end note
+@enduml
+
+@startuml looper_v2_android_lite
+title V2 — Android-lite (delay + dispatch, van bo pool)
+
+class Message {
+  +int what
+  +string payload
+  +Handler* target
+  +steady_clock::time_point when
+  +void sendToTarget()
+}
+
+class MessageQueue {
+  -priority_queue<Message> queue
+  -mutex mtx
+  -condition_variable_any cv
+  -bool quitting
+  +bool enqueue(Message msg)
+  +optional<Message> next()
+  +void quit(bool safe)
+}
+
+class Looper {
+  -MessageQueue queue
+  +{static} void prepare()
+  +{static} Looper& myLooper()
+  +{static} void loop()
+  +void quit()
+  +void quitSafely()
+}
+
+class Handler {
+  -Looper& looper
+  +Handler()
+  +Handler(Looper& looper)
+  +bool sendMessage(Message msg)
+  +bool sendMessageDelayed(Message msg, ms delay)
+  +bool post(function<void()> r)
+  +void dispatchMessage(const Message& msg)
+  +{abstract} void handleMessage(const Message& msg)
+}
+
+Handler --> Looper
+Looper *-- MessageQueue
+Message --> Handler : target
+Handler ..> MessageQueue : enqueue(when)
+Looper ..> Handler : dispatchMessage()
+
+note bottom of Looper
+  thread_local Looper* sLooper
+  prepare() tren thread service
+  loop() block den quit()
+end note
+
+note right of MessageQueue
+  next() wait_until(when)
+  message som nhat lay truoc
+end note
+@enduml
+
+@startuml looper_v3_typed
+title V3 — Modern C++ (post lambda, typed payload)
+
+class Looper {
+  -MessageQueue queue
+  +void loop()
+  +void quit()
+  +void post(function<void()> task)
+  +void postDelayed(function<void()> task, ms delay)
+}
+
+class MessageQueue {
+  -priority_queue<Task> tasks
+  -mutex mtx
+  -condition_variable cv
+  +void enqueue(Task t)
+  +Task next()
+  +void quit()
+}
+
+class Task {
+  +steady_clock::time_point when
+  +function<void()> run
+}
+
+abstract class Handler {
+  -Looper& looper
+  +void send(int what)
+  +void send(int what, Payload payload)
+  +{abstract} void handleMessage(int what, const Payload& payload)
+}
+
+class Payload {
+  +variant<monostate, string, vector<uint8_t>> data
+}
+
+Looper *-- MessageQueue
+MessageQueue *-- Task
+Handler --> Looper : post(lambda)
+Handler ..> Payload
+
+note right of Looper
+  Socket thread:
+    looper.post([h, msg]{ h->handleMessage(msg); });
+  Hoac Handler::send() wrap thanh lambda.
+  Khong Message.target, khong obtain().
+end note
+@enduml
