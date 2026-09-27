@@ -1,14 +1,15 @@
 #pragma once
 
-#include "IServiceB.h"
+#include "android/Handler.h"
+#include "android/Looper.h"
 #include "SSocket.h"
 #include "ServiceAInputMgr.h"
-
+#include "IServiceB.h"
 #include <memory>
 
 class ServiceAMgr : public SSocket {
 public:
-    ServiceAMgr(boost::asio::io_context& io, int port, Looper& looper)
+    ServiceAMgr(boost::asio::io_context& io, int port)
         : SSocket(io, port) {
         mInputMgr = std::make_shared<ServiceAInputMgr>(looper);
     }
@@ -35,8 +36,45 @@ public:
         }
     };
 
+    class MyHandler : public Handler {
+    public:
+        explicit MyHandler(Looper& looper) : Handler(looper) {}
+        void handleMessage(const Message& msg) override {
+            std::cout << "[ServiceA] handleMessage: what=" << msg.what
+                      << " payload=" << msg.payload << "\n";
+        }
+    };  
+
     std::shared_ptr<ServiceAInputMgr> getInputMgr() { return mInputMgr; }
 
+    class ServiceB : public IServiceB {
+    public:
+        explicit ServiceB(std::shared_ptr<MyHandler> handler){
+            handler_ = std::move(handler);
+        }
+        void callback1() override {
+            handler_->sendMessage(1, "callback1");
+        }
+        void callback2() override {
+            handler_->sendMessage(2, "callback2");
+        }
+    private:
+        std::shared_ptr<MyHandler> handler_;
+    };
 private:
     std::shared_ptr<ServiceAInputMgr> mInputMgr;
+    std::shared_ptr<IServiceB> mServiceB;
 };
+
+
+/*
+// Đoạn này service phải tự define để sử dụng call tương ứng với từng stub, tự parse data, ví dụ dựa trên id hay gì đó nhé
+service.setOnMessageHandler([&service](int clientId, const SocketBuffer& buf) {
+        std::cout << "Message from client " << clientId << "\n";
+        // chuyển message sang ServiceB
+        auto inputMgr = service.getInputMgr();
+        ServiceAMgr::StubServiceB stub(inputMgr);
+        stub.onSocketMessage(buf);
+    });
+
+*/

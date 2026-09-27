@@ -43,10 +43,15 @@ void SSocket::doRead(std::shared_ptr<Session> session) {
         [this, session](const boost::system::error_code& ec, std::size_t len) {
             if (!ec) {
                 SocketBuffer buf(session->readBuffer.begin(), session->readBuffer.begin() + len);
-                if (onMessageHandler_) {
-                    onMessageHandler_(session->id, buf);
+
+                // chọn handler theo service (ví dụ dựa vào header trong buf)
+                std::string serviceId = parseServiceId(buf); // bạn tự định nghĩa
+                auto it = serviceHandlers_.find(serviceId);
+                if (it != serviceHandlers_.end()) {
+                    it->second(session->id, buf);
                 }
-                doRead(session); // tiếp tục đọc
+
+                doRead(session);
             } else if (ec == boost::asio::error::eof) {
                 std::cout << "Client " << session->id << " disconnected\n";
                 std::lock_guard<std::mutex> lock(sessionMutex_);
@@ -90,6 +95,24 @@ void SSocket::close() {
     sessions_.clear();
 }
 
-void SSocket::setOnMessageHandler(std::function<void(int clientId, const SocketBuffer&)> handler) {
-    onMessageHandler_ = std::move(handler);
+void SSocket::registerServiceHandler(const std::string& name,
+    std::function<void(int, const SocketBuffer&)> handler) {
+    serviceHandlers_[name] = std::move(handler);
+}
+
+
+// Just temporary function to parse service id from buffer -> will be improved later
+// giả sử SocketBuffer = std::vector<uint8_t>
+std::string SSocket::parseServiceId(const SocketBuffer& buf) {
+    if (buf.empty()) {
+        return "unknown";
+    }
+
+    // byte đầu tiên là service code
+    uint8_t code = buf[0];
+    switch (code) {
+        case 1: return "ServiceA";
+        case 2: return "ServiceB";
+        default: return "unknown";
+    }
 }
