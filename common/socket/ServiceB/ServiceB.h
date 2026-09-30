@@ -17,6 +17,7 @@ public:
             case 2: if (mBp) mBp->callback2(); break;
         }
     }
+
 private:
-    std::shared_ptr<BpServiceB> mBp;
+    std::shared_ptr<IBpServiceB> mBp;
 };

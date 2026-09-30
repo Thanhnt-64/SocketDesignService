@@ -13,8 +13,8 @@ public:
     void close() override;
     void setOnMessageHandler(std::function<void(const SocketBuffer&)> handler);
 private:
-    boost::asio::ip::tcp::socket socket_;
-    boost::asio::io_context& io_;
+    asio::ip::tcp::socket socket_;
+    asio::io_context& io_;
     std::function<void(const SocketBuffer&)> onMessageHandler_;
 
     // Buffer cho đọc dữ liệu

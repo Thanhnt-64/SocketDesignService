@@ -1,9 +1,9 @@
 #include "SSocket.h"
 #include <iostream>
 
-SSocket::SSocket(boost::asio::io_context& io, int port)
+SSocket::SSocket(asio::io_context& io, int port)
     : io_(io),
-      acceptor_(io, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), port)),
+      acceptor_(io, asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port)),
       nextClientId_(1) {}
 
 SSocket::~SSocket() {
@@ -11,8 +11,8 @@ SSocket::~SSocket() {
 }
 
 void SSocket::startAccept() {
-    auto socket = std::make_shared<boost::asio::ip::tcp::socket>(io_);
-    acceptor_.async_accept(*socket, [this, socket](const boost::system::error_code& ec) {
+    auto socket = std::make_shared<asio::ip::tcp::socket>(io_);
+    acceptor_.async_accept(*socket, [this, socket](const system::error_code& ec) {
         if (!ec) {
             handleAccept(socket);
         } else {
@@ -23,7 +23,7 @@ void SSocket::startAccept() {
     });
 }
 
-void SSocket::handleAccept(std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+void SSocket::handleAccept(std::shared_ptr<asio::ip::tcp::socket> socket) {
     auto session = std::make_shared<Session>();
     session->id = nextClientId_++;
     session->socket = socket;
@@ -39,20 +39,26 @@ void SSocket::handleAccept(std::shared_ptr<boost::asio::ip::tcp::socket> socket)
 }
 
 void SSocket::doRead(std::shared_ptr<Session> session) {
-    session->socket->async_read_some(boost::asio::buffer(session->readBuffer),
-        [this, session](const boost::system::error_code& ec, std::size_t len) {
+    session->socket->async_read_some(asio::buffer(session->readBuffer),
+        [this, session](const system::error_code& ec, std::size_t len) {
             if (!ec) {
                 SocketBuffer buf(session->readBuffer.begin(), session->readBuffer.begin() + len);
 
                 // chọn handler theo service (ví dụ dựa vào header trong buf)
                 std::string serviceId = parseServiceId(buf); // bạn tự định nghĩa
+                // ngay đoạn này có thể phân biệt API call hay event call back
+                /* Nhưng mà map của mk chỉ map 1 service ID vs 1 call back, case API call thì nên sao nhỉ
+                    à tạo mẹ 1 hàm transact nữa là hợp lý, xong bắt thằng kế thừa ghi đè là được, sẽ gọi API tương ứng, và
+                    đoạn này nên có cơ chế bảo vệ tài nguyên dùng chung giữa các thread
+                    thế thì hàm set của nợ kia mình cũng tạo onTransact chứ k cần dùng function poiter hay lamda function nữa
+                */
                 auto it = serviceHandlers_.find(serviceId);
                 if (it != serviceHandlers_.end()) {
                     it->second(session->id, buf);
                 }
 
                 doRead(session);
-            } else if (ec == boost::asio::error::eof) {
+            } else if (ec == asio::error::eof) {
                 std::cout << "Client " << session->id << " disconnected\n";
                 std::lock_guard<std::mutex> lock(sessionMutex_);
                 sessions_.erase(session->id);
@@ -65,12 +71,20 @@ void SSocket::doRead(std::shared_ptr<Session> session) {
 }
 
 void SSocket::doWrite(std::shared_ptr<Session> session, const SocketBuffer& buffer) {
-    boost::asio::async_write(*session->socket, boost::asio::buffer(buffer),
-        [session](const boost::system::error_code& ec, std::size_t /*len*/) {
+    asio::async_write(*session->socket, asio::buffer(buffer),
+        [session](const system::error_code& ec, std::size_t /*len*/) {
             if (ec) {
                 std::cerr << "Write error (client " << session->id << "): " << ec.message() << "\n";
             }
         });
+}
+
+void SSocket::doWriteSync(std::shared_ptr<Session> session, const SocketBuffer& buffer) {
+    system::error_code ec;
+    asio::write(*session->socket, asio::buffer(buffer), ec);
+    if (ec) {   
+        std::cerr << "Write error (client " << session->id << "): " << ec.message() << "\n";
+    }
 }
 
 bool SSocket::send(const SocketBuffer& buffer) {
@@ -89,7 +103,7 @@ SocketBuffer SSocket::receive() {
 void SSocket::close() {
     std::lock_guard<std::mutex> lock(sessionMutex_);
     for (auto& kv : sessions_) {
-        boost::system::error_code ec;
+        system::error_code ec;
         kv.second->socket->close(ec);
     }
     sessions_.clear();
@@ -103,6 +117,7 @@ void SSocket::registerServiceHandler(const std::string& name,
 
 // Just temporary function to parse service id from buffer -> will be improved later
 // giả sử SocketBuffer = std::vector<uint8_t>
+// Cần phân biệt được đâu là call API, đâu là Callback Register
 std::string SSocket::parseServiceId(const SocketBuffer& buf) {
     if (buf.empty()) {
         return "unknown";

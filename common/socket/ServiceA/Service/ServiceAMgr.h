@@ -2,18 +2,19 @@
 
 #include "android/Handler.h"
 #include "android/Looper.h"
-#include "SSocket.h"
+#include "IService.h"
 #include "ServiceAInputMgr.h"
 #include "IServiceB.h"
 #include <memory>
 
-class ServiceAMgr : public SSocket {
+class ServiceAMgr : public IService {
 public:
     ServiceAMgr(boost::asio::io_context& io, int port)
-        : SSocket(io, port) {
+        : IService(io, port) {
         mInputMgr = std::make_shared<ServiceAInputMgr>(looper);
     }
-
+    void transact() {}
+    void onTransact() {}
     class StubServiceB {
     public:
         explicit StubServiceB(std::shared_ptr<ServiceAInputMgr> handler)
@@ -47,9 +48,10 @@ public:
 
     std::shared_ptr<ServiceAInputMgr> getInputMgr() { return mInputMgr; }
 
-    class ServiceB : public IServiceB {
+    class ServiceB : public IInterfaceServiceB {
     public:
-        explicit ServiceB(std::shared_ptr<MyHandler> handler){
+        explicit ServiceB(std::shared_ptr<IService> mService, std::shared_ptr<MyHandler> handler){
+            mService_ = std::move(mService);
             handler_ = std::move(handler);
         }
         void callback1() override {
@@ -60,10 +62,12 @@ public:
         }
     private:
         std::shared_ptr<MyHandler> handler_;
+        std::shared_ptr<IService> mService_;
     };
 private:
     std::shared_ptr<ServiceAInputMgr> mInputMgr;
     std::shared_ptr<IServiceB> mServiceB;
+    std::shared_ptr<IBnServiceB> mServiceBMgr;
 };
 
 

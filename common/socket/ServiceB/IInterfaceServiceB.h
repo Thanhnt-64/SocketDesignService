@@ -1,6 +1,6 @@
 // IServiceB.h
 #pragma once
-struct IServiceB {
+struct IInterfaceServiceB {
     virtual void callback1() = 0;
     virtual void callback2() = 0;
 };
