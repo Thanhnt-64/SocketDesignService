@@ -7,14 +7,23 @@
 #include "IServiceB.h"
 #include <memory>
 
-class ServiceAMgr : public IService {
+class ServiceAMgr : public IServerService {
 public:
     ServiceAMgr(boost::asio::io_context& io, int port)
-        : IService(io, port) {
+        : IServerService(io, port) {
         mInputMgr = std::make_shared<ServiceAInputMgr>(looper);
     }
-    void transact() {}
-    void onTransact() {}
+    
+    void onTransact(SocketBuffer& buff); // Sao biết là của service nào
+
+    /*
+    ->> Ý tưởng này: onTransact là 1 callback function, 
+    Kỹ thuật tương tự handler
+    */
+    class MyCLient : public IClientService {
+        void transact(uint8_t method);
+    };
+
     class StubServiceB {
     public:
         explicit StubServiceB(std::shared_ptr<ServiceAInputMgr> handler)
@@ -68,6 +77,7 @@ private:
     std::shared_ptr<ServiceAInputMgr> mInputMgr;
     std::shared_ptr<IServiceB> mServiceB;
     std::shared_ptr<IBnServiceB> mServiceBMgr;
+    // mServiceBMgr = new IBnServiceB() -> constructor
 };
 
 

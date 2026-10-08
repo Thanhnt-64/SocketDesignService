@@ -1,5 +1,6 @@
 #include "SSocket.h"
 #include <iostream>
+#include <pair>
 
 SSocket::SSocket(asio::io_context& io, int port)
     : io_(io),
@@ -39,23 +40,49 @@ void SSocket::handleAccept(std::shared_ptr<asio::ip::tcp::socket> socket) {
 }
 
 void SSocket::doRead(std::shared_ptr<Session> session) {
+    static uint8_t lengthMessage = 0;
+    static uint8_t currentLength = 0;
     session->socket->async_read_some(asio::buffer(session->readBuffer),
         [this, session](const system::error_code& ec, std::size_t len) {
             if (!ec) {
                 SocketBuffer buf(session->readBuffer.begin(), session->readBuffer.begin() + len);
+                lengthMessage = buf[0];
+                currentLength += buf.size();
+                if(lengthMessage == buf.size()) {
 
+                }
                 // chọn handler theo service (ví dụ dựa vào header trong buf)
-                std::string serviceId = parseServiceId(buf); // bạn tự định nghĩa
+                auto {serviceId, type} = parseServiceId(buf); // bạn tự định nghĩa
+                if(serviceId == 0) {
+                    std::cout << "Invalide value service ID\n";
+                    return;
+                }
+
+                switch (type) {
+                case 1: {
+                    auto it = serviceHandlers_.find(serviceId);
+                    if (it != serviceHandlers_.end()) {
+                        it->second->Transact(buf);
+                    }
+                    break;
+                }
+                case 2: {
+                    auto it = serviceHandlers_.find(serviceId);
+                    if (it != serviceHandlers_.end()) {
+                        it->second->onTransact(buf);
+                    }
+                    break;
+                }
+                default:
+                    break;
+                }
                 // ngay đoạn này có thể phân biệt API call hay event call back
                 /* Nhưng mà map của mk chỉ map 1 service ID vs 1 call back, case API call thì nên sao nhỉ
                     à tạo mẹ 1 hàm transact nữa là hợp lý, xong bắt thằng kế thừa ghi đè là được, sẽ gọi API tương ứng, và
                     đoạn này nên có cơ chế bảo vệ tài nguyên dùng chung giữa các thread
                     thế thì hàm set của nợ kia mình cũng tạo onTransact chứ k cần dùng function poiter hay lamda function nữa
                 */
-                auto it = serviceHandlers_.find(serviceId);
-                if (it != serviceHandlers_.end()) {
-                    it->second(session->id, buf);
-                }
+                
 
                 doRead(session);
             } else if (ec == asio::error::eof) {
@@ -109,25 +136,26 @@ void SSocket::close() {
     sessions_.clear();
 }
 
-void SSocket::registerServiceHandler(const std::string& name,
-    std::function<void(int, const SocketBuffer&)> handler) {
-    serviceHandlers_[name] = std::move(handler);
+void SSocket::registerServiceHandler(uint32_t serviceID,
+    std::unique_ptr<ICallbackFunc> onTransact) {
+    serviceHandlers_[serviceID] = std::move(onTransact);
 }
 
 
 // Just temporary function to parse service id from buffer -> will be improved later
 // giả sử SocketBuffer = std::vector<uint8_t>
 // Cần phân biệt được đâu là call API, đâu là Callback Register
-std::string SSocket::parseServiceId(const SocketBuffer& buf) {
-    if (buf.empty()) {
-        return "unknown";
+pair<uint32_t, uint8_t> SSocket::parseServiceId(const SocketBuffer& buf) {
+    if (buf.empty() || buf.size() < 5) {
+        return {0, 0};
     }
 
     // byte đầu tiên là service code
-    uint8_t code = buf[0];
-    switch (code) {
-        case 1: return "ServiceA";
-        case 2: return "ServiceB";
-        default: return "unknown";
-    }
+    std::uint32_t code =
+                (static_cast<uint32_t>(buf[1]) << 24) |
+                (static_cast<uint32_t>(buf[2]) << 16) |
+                (static_cast<uint32_t>(buf[3]) << 8) |
+                (static_cast<uint32_t>(buf[4]));
+    uint8_t type = buf[5];
+    return {code, type};
 }

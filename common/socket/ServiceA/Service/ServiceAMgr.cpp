@@ -1,6 +1,31 @@
 #include "ServiceAMgr.h"
 #include "ServiceAInputMgr.h"
 
+void ServiceAMgr::MyCLient::transact(uint8_t method) {
+    switch (method) {
+        case static_cast<uint8_t>(Method::DoTask1):
+        {
+            SocketBuffer buffer;
+            auto method =
+                static_cast<uint8_t>(Method::DoTask1);
+
+            buffer.append(&method, sizeof(method));
+            doWrite(std::move(buffer));
+            break;
+        }
+        case static_cast<uint8_t>(Method::DoTask2):
+        {
+            SocketBuffer buffer;
+            auto method =
+                static_cast<uint8_t>(Method::DoTask1);
+
+            buffer.append(&method, sizeof(method));
+            doWrite(std::move(buffer));
+            break;
+        }
+    }
+}
+
 int main() {
     Looper looper;
     ServiceAMgr serviceAMgr(looper);

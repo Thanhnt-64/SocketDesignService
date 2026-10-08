@@ -32,7 +32,7 @@ private:
     asio::ip::tcp::acceptor acceptor_;
     asio::io_context& io_;
     std::function<void(int, const SocketBuffer&)> onMessageHandler_;
-    std::unordered_map<std::string, std::function<void(int, const SocketBuffer&)>> serviceHandlers_;
+    std::unordered_map<uint32_t, std::unique_ptr<ICallbackFunc>> serviceHandlers_;
 
     // Quản lý nhiều client
     struct Session {

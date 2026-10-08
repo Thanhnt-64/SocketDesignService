@@ -1,23 +1,28 @@
 #pragma once
+#include <vector>
+#include "SocketBuffer.h"
+enum class Method : uint8_t {
+    DoTask1,
+    DoTask2
+};
 
-class IBnServiceB : public IInterfaceServiceB{
+class IBnServiceB : public IInterfaceServiceB {
 public:
-    // Đoạn này vì A sử dụng IBnB để call và A là socket client lúc này -> nên sử dụng CSocket -> Sửa lại đoạn này xem nhé
-    IBnServiceB(std::shared_ptr<IService> mService) {
-        mService_ = std::move(mService);
+    explicit IBnServiceB(std::shared_ptr<IClientService> service)
+        : mService_(std::move(service))
+    {
     }
+
     void doTask1()
     {
-        // protocol implement
-        mService_.transact();
+        mService_->transact(static_cast<uint8_t>(Method::DoTask1));
     }
 
-    void doTask2() {
-        // protocol implement
-        mService_.transact();
+    void doTask2()
+    {
+        mService_->transact(static_cast<uint8_t>(Method::DoTask2));
     }
+
 private:
     std::shared_ptr<IService> mService_;
 };
-
-
