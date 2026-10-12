@@ -1,6 +1,7 @@
 #include "SSocket.h"
 #include <iostream>
 #include <pair>
+#include <vector>
 
 SSocket::SSocket(asio::io_context& io, int port)
     : io_(io),
@@ -40,49 +41,59 @@ void SSocket::handleAccept(std::shared_ptr<asio::ip::tcp::socket> socket) {
 }
 
 void SSocket::doRead(std::shared_ptr<Session> session) {
-    static uint8_t lengthMessage = 0;
-    static uint8_t currentLength = 0;
+    if (!session || !session->socket) {
+        return;
+    }
+
     session->socket->async_read_some(asio::buffer(session->readBuffer),
         [this, session](const system::error_code& ec, std::size_t len) {
             if (!ec) {
-                SocketBuffer buf(session->readBuffer.begin(), session->readBuffer.begin() + len);
-                lengthMessage = buf[0];
-                currentLength += buf.size();
-                if(lengthMessage == buf.size()) {
-
-                }
-                // chọn handler theo service (ví dụ dựa vào header trong buf)
-                auto {serviceId, type} = parseServiceId(buf); // bạn tự định nghĩa
-                if(serviceId == 0) {
-                    std::cout << "Invalide value service ID\n";
+                if (len == 0) {
+                    doRead(session);
                     return;
                 }
 
-                switch (type) {
-                case 1: {
+                SocketBuffer chunk(session->readBuffer.begin(), session->readBuffer.begin() + len);
+                if (session->expectedLength == 0 && chunk.size() >= 3 &&
+                    chunk[0] == 0xFF && chunk[1] == 0xFE) {
+                    session->expectedLength = static_cast<std::size_t>(chunk[2]);
+                }
+
+                session->pendingData.insert(session->pendingData.end(), chunk.begin(), chunk.end());
+                session->currentLength += chunk.size();
+
+                if (session->expectedLength != 0 && session->currentLength >= session->expectedLength) {
+                    SocketBuffer fullData(session->pendingData.begin(), session->pendingData.end());
+                    auto [serviceId, type] = parseServiceId(fullData);
+
+                    if (serviceId == 0 || type == 0) {
+                        std::cout << "Invalid value service ID\n";
+                        session->pendingData.clear();
+                        session->expectedLength = 0;
+                        session->currentLength = 0;
+                        doRead(session);
+                        return;
+                    }
+
                     auto it = serviceHandlers_.find(serviceId);
                     if (it != serviceHandlers_.end()) {
-                        it->second->Transact(buf);
+                        SocketBuffer callbackData(fullData.begin() + 8, fullData.end());
+                        switch (type) {
+                        case 1:
+                            it->second->Transact(callbackData);
+                            break;
+                        case 2:
+                            it->second->onTransact(callbackData);
+                            break;
+                        default:
+                            break;
+                        }
                     }
-                    break;
+
+                    session->pendingData.clear();
+                    session->expectedLength = 0;
+                    session->currentLength = 0;
                 }
-                case 2: {
-                    auto it = serviceHandlers_.find(serviceId);
-                    if (it != serviceHandlers_.end()) {
-                        it->second->onTransact(buf);
-                    }
-                    break;
-                }
-                default:
-                    break;
-                }
-                // ngay đoạn này có thể phân biệt API call hay event call back
-                /* Nhưng mà map của mk chỉ map 1 service ID vs 1 call back, case API call thì nên sao nhỉ
-                    à tạo mẹ 1 hàm transact nữa là hợp lý, xong bắt thằng kế thừa ghi đè là được, sẽ gọi API tương ứng, và
-                    đoạn này nên có cơ chế bảo vệ tài nguyên dùng chung giữa các thread
-                    thế thì hàm set của nợ kia mình cũng tạo onTransact chứ k cần dùng function poiter hay lamda function nữa
-                */
-                
 
                 doRead(session);
             } else if (ec == asio::error::eof) {
@@ -98,7 +109,8 @@ void SSocket::doRead(std::shared_ptr<Session> session) {
 }
 
 void SSocket::doWrite(std::shared_ptr<Session> session, const SocketBuffer& buffer) {
-    asio::async_write(*session->socket, asio::buffer(buffer),
+    asio::async_write(*session->socket,
+        asio::buffer(buffer.data(), buffer.size()),
         [session](const system::error_code& ec, std::size_t /*len*/) {
             if (ec) {
                 std::cerr << "Write error (client " << session->id << "): " << ec.message() << "\n";
@@ -108,8 +120,8 @@ void SSocket::doWrite(std::shared_ptr<Session> session, const SocketBuffer& buff
 
 void SSocket::doWriteSync(std::shared_ptr<Session> session, const SocketBuffer& buffer) {
     system::error_code ec;
-    asio::write(*session->socket, asio::buffer(buffer), ec);
-    if (ec) {   
+    asio::write(*session->socket, asio::buffer(buffer.data(), buffer.size()), ec);
+    if (ec) {
         std::cerr << "Write error (client " << session->id << "): " << ec.message() << "\n";
     }
 }
@@ -142,20 +154,23 @@ void SSocket::registerServiceHandler(uint32_t serviceID,
 }
 
 
-// Just temporary function to parse service id from buffer -> will be improved later
-// giả sử SocketBuffer = std::vector<uint8_t>
-// Cần phân biệt được đâu là call API, đâu là Callback Register
-pair<uint32_t, uint8_t> SSocket::parseServiceId(const SocketBuffer& buf) {
-    if (buf.empty() || buf.size() < 5) {
+// Protocol layout:
+// 0..1: message boundary marker
+// 2: full length
+// 3..6: service ID
+// 7: type
+// 8: method ID
+// 9..end: payload
+std::pair<uint32_t, uint8_t> SSocket::parseServiceId(const SocketBuffer& buf) {
+    if (buf.empty() || buf.size() < 9) {
         return {0, 0};
     }
 
-    // byte đầu tiên là service code
     std::uint32_t code =
-                (static_cast<uint32_t>(buf[1]) << 24) |
-                (static_cast<uint32_t>(buf[2]) << 16) |
-                (static_cast<uint32_t>(buf[3]) << 8) |
-                (static_cast<uint32_t>(buf[4]));
-    uint8_t type = buf[5];
+        (static_cast<uint32_t>(buf[3]) << 24) |
+        (static_cast<uint32_t>(buf[4]) << 16) |
+        (static_cast<uint32_t>(buf[5]) << 8) |
+        (static_cast<uint32_t>(buf[6]));
+    uint8_t type = buf[7];
     return {code, type};
 }

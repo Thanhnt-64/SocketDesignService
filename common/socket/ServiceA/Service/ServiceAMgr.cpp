@@ -67,18 +67,3 @@ int main() {
     */
     return 0;
 }
-
-/*
-ServiceA : Bn --> Call API -> Bn --> Driver -> Bp (call real API serviceB -> onResponse) -> Driver ....
---> Driver socket sẽ block cho đến khi nhận response từ Bp và return lại cho Bn -> Service
-tức là socket client gửi request và block cho đến khi nhận được response. Socket server (service B) sẽ
-bị call từ 1 thread socket (B có thể là singleTon) 
-How driver know to call Bp --> sử dụng template đoạn này, rồi kết hợp với polyphism
-
-
-Note: Driver là process riêng rồi nhé
-
-với làm sao để socket tầng dưới là mình bắn cho ai,
-mặc định thì socket server sẽ chỉ bắn cho driver, driver cần bóc dữ liệu 1 lượt nữa để có thể get ip, socketfd tương ứng để bắn ngược lại service kia
-ý tưởng thiên tài nào, hết AI rồi:))))))
-*/

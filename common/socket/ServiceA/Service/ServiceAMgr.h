@@ -7,43 +7,76 @@
 #include "IServiceB.h"
 #include <memory>
 
+
 class ServiceAMgr : public IServerService {
 public:
-    ServiceAMgr(boost::asio::io_context& io, int port)
-        : IServerService(io, port) {
+    ServiceAMgr(unique_ptr<ICallbackFunc> callback)
+        : IServerService(callback) {
         mInputMgr = std::make_shared<ServiceAInputMgr>(looper);
     }
-    
-    void onTransact(SocketBuffer& buff); // Sao biết là của service nào
-
     /*
     ->> Ý tưởng này: onTransact là 1 callback function, 
     Kỹ thuật tương tự handler
     */
+
+    void registerServiceToServer(uint32_t serviceID, std::unique_ptr<ICallbackFunc> onTransact) {
+        registerServiceHandler(serviceID, onTransact);
+    }
+
+    class MyCallback : public ICallbackFunc {
+        public:
+        void onTransact(const SocketBuffer& buffer){}
+        void Transact(const SocketBuffer& buffer) {
+            /*
+                    1st byte: method ID
+                    2nd byte: Data
+            */
+            uint8_t methodID = buffer.data()[0];
+            switch (methodID) {
+                case 1:
+                {
+                    doTask1();
+                    break;
+                }
+                case 2:
+                {
+                    doTas2();
+                    break;
+                }
+            }
+        }
+    };
+
     class MyCLient : public IClientService {
         void transact(uint8_t method);
     };
 
-    class StubServiceB {
+    class StubServiceB : public ICallbackFunc{
     public:
         explicit StubServiceB(std::shared_ptr<ServiceAInputMgr> handler)
             : handler_(std::move(handler)) {}
 
-        void onSocketMessage(const SocketBuffer& buf) {
-            handler_->sendMessage(deserialize(buf));
+        void Transact(const SocketBuffer& buffer) {}
+
+        void onTransact(const SocketBuffer& buffer){
+            uint8_t methodID = buffer.data()[0];
+            switch (methodID) {
+                case 1:
+                {
+                    handler_->sendMessage(signal1);
+                    break;
+                }
+                case 2:
+                {
+                    handler_->sendMessage(signal2);
+                    break;
+                }
+            }
         }
+        
 
     private:
         std::shared_ptr<ServiceAInputMgr> handler_;
-
-        static Message deserialize(const SocketBuffer& buf) {
-            const auto& data = buf.data();
-            if (data.empty()) {
-                return Message{};
-            }
-            return Message{static_cast<int>(data[0]),
-                           std::string(data.begin() + 1, data.end())};
-        }
     };
 
     class MyHandler : public Handler {
@@ -79,16 +112,3 @@ private:
     std::shared_ptr<IBnServiceB> mServiceBMgr;
     // mServiceBMgr = new IBnServiceB() -> constructor
 };
-
-
-/*
-// Đoạn này service phải tự define để sử dụng call tương ứng với từng stub, tự parse data, ví dụ dựa trên id hay gì đó nhé
-service.setOnMessageHandler([&service](int clientId, const SocketBuffer& buf) {
-        std::cout << "Message from client " << clientId << "\n";
-        // chuyển message sang ServiceB
-        auto inputMgr = service.getInputMgr();
-        ServiceAMgr::StubServiceB stub(inputMgr);
-        stub.onSocketMessage(buf);
-    });
-
-*/

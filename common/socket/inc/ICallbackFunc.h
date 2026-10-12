@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SocketBuffer.h"
+
 class ICallbackFunc
 {
 public:
