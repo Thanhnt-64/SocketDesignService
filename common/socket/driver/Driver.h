@@ -30,3 +30,12 @@ private:
     std::unordered_map<int, std::shared_ptr<Session>> sessions_;
     std::unordered_map<std::string, int> registry_;
 };
+
+
+//  API call: myServiceB.doTask1(); -> trước đó phải có mServiceB = getServiceByName("ServiceB");
+// Tầng SSocket trước đó sẽ lưu lại serviceName ứng với object chả hạn (BnInterface type -> class được kế thừa)
+// Tiếp đó SSocket sẽ gửi request tới driver process (gửi name) để lấy được serviceID của serivce đó -> rồi trả lại -> từ đó SSocket ứng với objectB sẽ 
+// sử dụng ID đó để request cho các lần sau, và driver process cũng chỉ care serviceID để forward thôi
+// Để làm được như vậy, thì khi init(), các service phải chủ động register tới driver process
+// 1. Tạo 1 map lưu trữ serviceName ứng với class được kế thừa từ BnInterface
+

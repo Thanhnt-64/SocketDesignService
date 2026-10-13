@@ -1,6 +1,8 @@
 // IServiceB.h
 #pragma once
-struct IInterfaceServiceB {
+#include "BnInterface.h"
+class IInterfaceServiceB : BnInterface{
+public:
     virtual void callback1() = 0;
     virtual void callback2() = 0;
 };
