@@ -30,37 +30,9 @@ int main() {
     Looper looper;
     ServiceAMgr serviceAMgr(looper);
     serviceAMgr.start();
+    mServiceBMgr = new (IBnServiceB(this));
 
-
-    serviceAMgr.setOnMessageHandler([&service](int clientId, const SocketBuffer& buf) {
-        std::cout << "Message from client " << clientId << "\n";
-        // chuyển message sang ServiceB
-        std::vector<uint8_t> data = buf.data();
-        if(data.size() == 0) {
-            std::cout << "No data from client " << clientId << "\n";
-            return;
-        }
-        // parse data
-        int what = data[0];
-        std::string payload = std::string(data.begin() + 1, data.end());
-        // send message to ServiceB
-        auto inputMgr = serviceAMgr.getInputMgr();
-        switch(what) {
-            // 2 cây đầu này nhận event thôi k phải func call nên sẽ vứt message vào queue để sử dụng dần
-            case 1:
-                serviceAMgr.getServiceB()->callback1();
-                break;
-            case 2:
-                serviceAMgr.getServiceB()->callback2();
-                break;
-            case 3: // cây này là call API luôn chả hạn thì lý thuyết là phải chạy trên 1 thread riêng chứ k phải
-            // là vứt vào queue nữa nhỉ
-            default:
-                std::cout << "Unknown command " << what << "\n";
-                break;
-        }
-    });
-
+  
     mServiceBMgr->doTask1();
     /*
         Solution 1: tự tạo 1 interface riêng biệt kế thứa service B, ở phía service A, rồi sẽ tự triển khai proxy, stub bằng cách tự call socket api (gửi cho driver)

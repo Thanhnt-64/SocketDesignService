@@ -75,6 +75,8 @@ void CSocket::doRead() {
         });
 }
 
+// DDoanj nay them source -> get port -> source
+// Xet luon ca destination nha
 void CSocket::doWrite(const SocketBuffer& buffer) {
     asio::async_write(socket_, asio::buffer(buffer),
         [](const std::error_code& ec, std::size_t /*len*/) {

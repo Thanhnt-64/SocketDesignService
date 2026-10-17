@@ -1,12 +1,13 @@
 #pragma once
 #include <vector>
 #include "SocketBuffer.h"
+#include "BnInterface.h"
 enum class Method : uint8_t {
     DoTask1,
     DoTask2
 };
 
-class IBnServiceB : public IInterfaceServiceB {
+class IBnServiceB : public BnInterface, IInterfaceServiceB {
 public:
     explicit IBnServiceB(std::shared_ptr<IClientService> service)
         : mService_(std::move(service))

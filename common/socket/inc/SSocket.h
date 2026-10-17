@@ -9,6 +9,16 @@
 #include <mutex>
 #include <utility>
 
+
+struct ParsedMessage {
+    std::string destination;
+    std::string source;
+    uint32_t serviceID;
+    uint8_t type;
+    uint8_t methodID;
+    SocketBuffer payload;
+};
+
 class SSocket : public Socket {
 public:
     SSocket(asio::io_context& io, int port);

@@ -64,7 +64,8 @@ void SSocket::doRead(std::shared_ptr<Session> session) {
 
                 if (session->expectedLength != 0 && session->currentLength >= session->expectedLength) {
                     SocketBuffer fullData(session->pendingData.begin(), session->pendingData.end());
-                    auto [serviceId, type] = parseServiceId(fullData);
+                    ParsedMessage msg = parseMessage(fullData);
+                    auto it = serviceHandlers_.find(msg.serviceID);
 
                     if (serviceId == 0 || type == 0) {
                         std::cout << "Invalid value service ID\n";
@@ -154,6 +155,56 @@ void SSocket::registerServiceHandler(uint32_t serviceID,
 }
 
 
+SocketBuffer packingData(const std::string& destination,
+                         const std::string& source,
+                         uint32_t serviceID,
+                         uint8_t type,
+                         uint8_t methodID,
+                         const SocketBuffer& payload) {
+    SocketBuffer buffer;
+
+    // marker
+    buffer.push_back(0xFF);
+    buffer.push_back(0xFE);
+
+    // placeholder length (2 bytes)
+    buffer.push_back(0x00);
+    buffer.push_back(0x00);
+
+    // destination (16 bytes, pad with 0)
+    std::string dest = destination;
+    dest.resize(16, '\0');
+    buffer.insert(buffer.end(), dest.begin(), dest.end());
+
+    // source (16 bytes, pad with 0)
+    std::string src = source;
+    src.resize(16, '\0');
+    buffer.insert(buffer.end(), src.begin(), src.end());
+
+    // serviceID (big endian)
+    buffer.push_back((serviceID >> 24) & 0xFF);
+    buffer.push_back((serviceID >> 16) & 0xFF);
+    buffer.push_back((serviceID >> 8) & 0xFF);
+    buffer.push_back(serviceID & 0xFF);
+
+    // type
+    buffer.push_back(type);
+
+    // methodID
+    buffer.push_back(methodID);
+
+    // payload
+    buffer.insert(buffer.end(), payload.begin(), payload.end());
+
+    // update length
+    uint16_t length = static_cast<uint16_t>(buffer.size());
+    buffer[2] = (length >> 8) & 0xFF;
+    buffer[3] = length & 0xFF;
+
+    return buffer;
+}
+
+
 // Protocol layout:
 // 0..1: message boundary marker
 // 2: full length
@@ -161,16 +212,22 @@ void SSocket::registerServiceHandler(uint32_t serviceID,
 // 7: type
 // 8: method ID
 // 9..end: payload
-std::pair<uint32_t, uint8_t> SSocket::parseServiceId(const SocketBuffer& buf) {
-    if (buf.empty() || buf.size() < 9) {
-        return {0, 0};
+
+ParsedMessage parseMessage(const SocketBuffer& buf) {
+    ParsedMessage msg;
+
+    if (buf.size() < 42) {
+        throw std::runtime_error("Invalid message length");
     }
 
-    std::uint32_t code =
-        (static_cast<uint32_t>(buf[3]) << 24) |
-        (static_cast<uint32_t>(buf[4]) << 16) |
-        (static_cast<uint32_t>(buf[5]) << 8) |
-        (static_cast<uint32_t>(buf[6]));
-    uint8_t type = buf[7];
-    return {code, type};
+    uint16_t length = (buf[2] << 8) | buf[3];
+    msg.destination.assign(buf.begin() + 4, buf.begin() + 20);
+    msg.source.assign(buf.begin() + 20, buf.begin() + 36);
+
+    msg.serviceID = (buf[36] << 24) | (buf[37] << 16) | (buf[38] << 8) | buf[39];
+    msg.type = buf[40];
+    msg.methodID = buf[41];
+    msg.payload.assign(buf.begin() + 42, buf.end());
+
+    return msg;
 }

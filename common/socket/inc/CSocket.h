@@ -12,6 +12,13 @@ public:
     SocketBuffer receive() override;
     void close() override;
     void setOnMessageHandler(std::function<void(const SocketBuffer&)> handler);
+    void setServiceName(std::string name) {
+        serviceName = name;
+    }
+
+    std::string getServiceByName(){
+        return serviceName;
+    }
 private:
     asio::ip::tcp::socket socket_;
     asio::io_context& io_;
@@ -23,4 +30,5 @@ private:
     // Hàm nội bộ để đọc async
     void doRead();
     void doWrite(const SocketBuffer& buffer);
+    std::string serviceName;
 };
