@@ -13,7 +13,7 @@ public:
                std::chrono::milliseconds timeout = std::chrono::seconds(5)) const {
         return endpoint_->call(address_, operation, std::move(payload), timeout);
     }
-    std::future<Bytes> asyncCall(OperationId operation, Bytes payload,
+    std::future<Result<Bytes>> asyncCall(OperationId operation, Bytes payload,
                                  std::chrono::milliseconds timeout = std::chrono::seconds(5)) const {
         return endpoint_->asyncCall(address_, operation, std::move(payload), timeout);
     }

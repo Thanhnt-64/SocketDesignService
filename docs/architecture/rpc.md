@@ -47,10 +47,10 @@ threads; `serviceExecutor` chạy riêng với I/O context:
 
 ```cpp
 auto endpoint = ipc::rpc::Endpoint::create(io);
-endpoint->connect(driverAddress).get();
+endpoint->connect(driverAddress).get().value();
 
 auto stub = std::make_shared<ipc::rpc::Stub>(serviceAdapter, serviceExecutor);
-endpoint->bind(localServiceId, stub).get();
+endpoint->bind(localServiceId, stub).get().value();
 
 ipc::rpc::Proxy driver(endpoint, {0, 0});
 auto registered = ipc::ControlCodec::decodeAddress(driver.call(
@@ -62,13 +62,13 @@ ipc::rpc::Proxy remote(endpoint, resolvedAddress);
 auto bytes = remote.call(operation, encodedArguments, std::chrono::seconds(2));
 ```
 
-`bind()` chỉ đăng ký dispatch table cục bộ, không quảng bá với Driver. Chưa có
-helper typed registration/discovery; ControlCodec + call cung cấp wire operation.
+`bind()` chỉ đăng ký dispatch table cục bộ, không quảng bá với Driver. ControlCodec + Proxy::call cung cấp registration/discovery operations;
+Driver production đã implement registry và session ownership.
 Endpoint không reconnect: session mới cần Endpoint mới và resolve lại proxy.
 
 ## Pending calls và deadline
 
-`asyncCall` trả `future<Bytes>`; `call` đợi future. Pending entry lưu destination,
+`asyncCall` trả `future<Result<Bytes>>`; `call` đợi future rồi gọi value(). Pending entry lưu destination,
 service/operation dự kiến, promise và deadline timer. ID tăng đơn điệu, không tái
 sử dụng trong session; sau khi hết dải uint64 không nhận call mới.
 
@@ -112,45 +112,35 @@ Owner phải close Endpoint, drain công việc business, drain I/O cancellation
 join threads trước khi hủy io_context. Không dùng io.stop để giả lập shutdown
 bình thường. Mọi future phải được chờ ở thread không cản progress của executor.
 
-## Phạm vi hiện tại và test
+## Event, Driver và validation hiện tại
 
-Core hiện xử lý API Request/Response/Error và bootstrap Register response.
-Event không được ghép với pending calls, nhưng **chưa có subscription/event
-dispatch/Handler adapter**; event chưa đăng ký bị bỏ. Chưa có production Driver
-V1, registry/discovery helper, peer-disconnect notification, cancellation RPC,
-auto retry hoặc reconnect.
+Driver V1 thật đã tích hợp; xem [driver.md](driver.md). RPC có notify, một event
+sink generic trên executor, clear/replacement và bounded queues; subscription
+registry thuộc service, xem [events.md](events.md). Các draft A/B đã thay bằng
+implementation chạy riêng process. Các base RPC/socket cũ và Driver text demo
+đã bỏ; ADA/RemoteDiag pseudocode được lưu trong docs/archive.
 
-`tests/rpc/rpc_test.cpp` có **router trung tâm dành riêng cho test**: listener,
-session identity assignment, Register acknowledgment, forward và lỗi destination.
-Nó không phải Driver production và không implement registry ownership/discovery.
-Test xác minh Proxy/Stub qua router, caller identity, 120 calls từ nhiều thread,
-out-of-order responses, metadata giả/sai, timeout/late response, lỗi service,
-oversize reply, budgets, blocking guard, Stub admission, shutdown, connect failure,
-bootstrap invalid/timeout và inbound overload. Không có direct connection A-B.
+`tests/rpc/rpc_test.cpp` vẫn dùng router fault-injection riêng để test metadata sai
+và out-of-order responses. `tests/driver/driver_test.cpp` dùng Driver production
+để test registry, spoofing, routing, event và limits. Integration Python chạy
+Driver/A/B ở các OS process riêng, kill subscriber và restart provider.
 
-```sh
-make rpc ASIO_INCLUDE=/path/to/asio/include
-make test ASIO_INCLUDE=/path/to/asio/include
-```
+## Result và chẩn đoán TSan
 
-Các base cũ `BnInterface`, `BpInterface`, `IBpInterface`, `ICallbackFunc` đã bỏ.
-Interface/service drafts cũ còn tham chiếu chúng và chờ thay bằng typed adapters;
-không giả vờ các draft đó đã build hay chạy được.
+Mọi API async Endpoint trả `future<Result<T>>`, kể cả connect/bind/unbind/event.
+Result chứa value hoặc Failure (code/message/status/transport error/payload),
+không lưu exception_ptr. `result.ok()` và `result.error()` cho phép xử lý không
+exception; `result.value()` ném Error tại thread caller. Synchronous call vẫn giữ
+semantics trả Bytes hoặc throw Error. Application phải cập nhật `.get()` thành
+`.get().value()` khi muốn error propagation đồng bộ.
 
-## Kết quả sanitizer trong cloud environment
+Trước thay đổi này, GCC 14 TSan báo race ở libstdc++ exception_ptr khi truyền lỗi
+qua promise.set_exception; cảnh báo tái hiện bằng chương trình std-only trong
+[exception_ptr_tsan.cpp](../diagnostics/exception_ptr_tsan.cpp). Không suppress
+cảnh báo: RPC đã chuyển lỗi qua thread bằng plain Result values và vẫn assert
+các lỗi/deadline trong test. Diagnostic std-only là tài liệu về runtime cũ, không
+phải test ứng dụng cần tắt để làm suite pass.
 
-Build/test thường và ASan/UBSan của RPC đã pass. ThreadSanitizer chạy hết bảy
-nhóm test nhưng exit 66 với hai cảnh báo race giữa đọc exception trong catch và
-`std::__exception_ptr::exception_ptr::_M_release()` của libstdc++ (GCC 14).
-Chưa có kết quả TSan sạch; không suy ra framework không có race.
-
-Cùng loại cảnh báo tái hiện được bằng chương trình chuẩn C++ độc lập, không có
-RPC hay Asio: [exception_ptr_tsan.cpp](../diagnostics/exception_ptr_tsan.cpp).
-Đây là bằng chứng vấn đề runtime/toolchain cần được phân biệt với code RPC.
-Không thêm suppression hoặc đổi assertion để che cảnh báo.
-
-```sh
-g++ -std=c++17 -O1 -g -fsanitize=thread -pthread \
-  docs/diagnostics/exception_ptr_tsan.cpp -o build/future_tsan_repro
-./build/future_tsan_repro
-```
+Full application suite (bao gồm Driver thật và test nhiều process) đã pass dưới
+ASan/UBSan và TSan sau thay đổi Result. Không dùng suppression; diagnostic std-only
+vẫn được giữ để giải thích quyết định API này.

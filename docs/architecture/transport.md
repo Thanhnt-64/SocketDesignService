@@ -60,21 +60,20 @@ connection. Outgoing frame sai declared size bị reject trước khi gửi.
 
 V1 thay thế layout 42 byte tạm thời của thiết kế transport đầu tiên, không tương
 thích wire format cũ. Protocol và transport được cập nhật/test cùng nhau.
-Read timeout, tổng số client và quota toàn process chưa được triển khai:
-Driver/runtime phải quản lý session admission; transport hiện chỉ có connect
-deadline và giới hạn frame/write queue.
+Transport có connect deadline và giới hạn frame/write queue; Driver đã quản lý
+session admission, handshake deadline, routes và inbound quota. Read timeout cho
+từng frame đang truyền chưa được thêm ở transport.
 
 ## Tích hợp từng bước
 
 Đã bỏ `Socket`, `CSocket`, `SSocket`, cùng wrapper kế thừa socket
-`IClientService` và `IServerSocket` (`IServerService.h`). Những service/interface
-phác thảo trong `interfaces/` và `services/` còn nhắc tên lớp cũ và chưa build
-được từ trước; cần chuyển sang typed adapters compose RPC Endpoint mới.
-Lõi RPC hiện có trong [rpc.md](rpc.md), chưa gồm subscription/event.
+`IClientService` và `IServerSocket` (`IServerService.h`). Service A/B hiện dùng typed adapters và RPC Endpoint mới;
+các phác thảo ADA/RemoteDiag đã chuyển sang docs/archive. Xem [rpc.md](rpc.md)
+và [events.md](events.md) cho event integration.
 Không thêm compatibility shim giả lập RPC bằng raw socket.
 
-Driver demo hiện vẫn dùng standalone Asio và protocol text cũ, chưa dùng transport
-mới. Giữ target riêng để không âm thầm đổi hành vi routing trong đợt transport.
+Driver V1 production đã dùng transport này; text demo cũ đã được bỏ.
+Root Makefile build tất cả active components và process integration tests.
 
 ## Build và test
 

@@ -1,5 +1,5 @@
 @startuml
-title Target topology: all service communication passes through Driver
+title Current topology: all service communication passes through Driver
 skinparam componentStyle rectangle
 
 package "Service A process" {
@@ -40,7 +40,7 @@ note bottom of Router
 end note
 
 note bottom of EndpointA
-  Target design, not a claim of implemented RPC.
+  Implemented RPC and event transport; subscriptions live in services.
   Owns pending calls, correlation and timeouts.
 end note
 @enduml

@@ -1,5 +1,9 @@
 # Sắp xếp repository theo layer
 
+Trạng thái mới nhất: Driver V1 và service A/B đã hoạt động; ADA/RemoteDiag
+được lưu dưới docs/archive dạng text. SocketBuffer là alias Bytes. Những ghi chú
+và bảng bên dưới mô tả các đợt migration trước, không phải danh sách lỗi hiện tại.
+
 Tài liệu này ghi lại đợt di chuyển thư mục ban đầu. Các base RPC cũ
 `BnInterface`, `BpInterface`, `IBpInterface`, `ICallbackFunc` cũng đã được thay bằng
 `IService`, `Proxy`, `Stub`, `Endpoint`; xem [rpc.md](rpc.md). Sau đó transport cũ và hai

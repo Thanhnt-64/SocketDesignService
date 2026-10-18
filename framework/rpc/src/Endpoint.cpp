@@ -3,14 +3,15 @@
 
 namespace ipc::rpc {
 namespace {
-std::exception_ptr failure(ErrorCode code, const char* message, std::error_code ec = {}) {
-    return std::make_exception_ptr(Error(code, message, Status::Ok, ec));
+Failure failure(ErrorCode code, const char* message, std::error_code ec = {}) {
+    return Failure{code, message, Status::Ok, ec, {}};
 }
 }
 Endpoint::Endpoint(asio::io_context& io, Limits limits, TransportLimits transport)
     : io_(io), strand_(asio::make_strand(io)), limits_(limits), transportLimits_(transport) {
     if (!limits.maxPendingCalls || !limits.maxPendingBytes ||
         !limits.maxInboundFrames || limits.maxInboundBytes < FrameCodec::headerSize ||
+        !limits.maxQueuedEvents || limits.maxEventBytes < FrameCodec::headerSize ||
         transport.maxFrameBytes < FrameCodec::headerSize || transport.maxFrameBytes > FrameCodec::maxWireSize ||
         transport.maxQueuedBytes < FrameCodec::headerSize || transport.connectTimeout.count() <= 0)
         throw std::invalid_argument("Endpoint requires positive valid limits");
@@ -22,20 +23,21 @@ Endpoint::~Endpoint() {
     // No handler can be mutating Endpoint state after the last strong owner is
     // gone. Timer/network callbacks hold weak references; submitted work holds self.
     auto error = failure(ErrorCode::Closed, "Endpoint destroyed");
-    if (connecting_) connecting_->set_exception(error);
+    if (connecting_) connecting_->set_value(error);
     for (auto& entry : pending_) {
         std::error_code ignored;
         entry.second.timer->cancel(ignored);
-        entry.second.promise->set_exception(error);
+        entry.second.promise->set_value(error);
     }
+    if (event_) event_->active=false;
     if (connection_) connection_->close();
 }
-std::future<void> Endpoint::connect(asio::ip::tcp::endpoint address) {
-    auto promise = std::make_shared<std::promise<void>>();
+std::future<Result<void>> Endpoint::connect(asio::ip::tcp::endpoint address) {
+    auto promise = std::make_shared<std::promise<Result<void>>>();
     auto future = promise->get_future();
     asio::post(strand_, [self = shared_from_this(), address, promise] {
         if (self->state_ != State::Idle) {
-            promise->set_exception(failure(ErrorCode::Closed, "Endpoint connect is single-use")); return;
+            promise->set_value(failure(ErrorCode::Closed, "Endpoint connect is single-use")); return;
         }
         self->state_ = State::Connecting;
         self->connecting_ = promise;
@@ -56,53 +58,53 @@ std::future<void> Endpoint::connect(asio::ip::tcp::endpoint address) {
                 if (ec) { owner->shutdown(failure(ErrorCode::Disconnected, "connect failed", ec)); return; }
                 owner->state_ = State::Running;
                 auto done = std::move(owner->connecting_);
-                done->set_value();
+                done->set_value(Result<void>{});
             });
         });
     });
     return future;
 }
-std::future<void> Endpoint::bind(ServiceId id, std::shared_ptr<Stub> stub) {
-    auto promise = std::make_shared<std::promise<void>>();
+std::future<Result<void>> Endpoint::bind(ServiceId id, std::shared_ptr<Stub> stub) {
+    auto promise = std::make_shared<std::promise<Result<void>>>();
     auto future = promise->get_future();
     asio::post(strand_, [self = shared_from_this(), id, stub = std::move(stub), promise]() mutable {
         if (!id || !stub || self->state_ == State::Closed || self->services_.count(id)) {
-            promise->set_exception(failure(ErrorCode::InvalidArgument, "invalid/duplicate local service")); return;
+            promise->set_value(failure(ErrorCode::InvalidArgument, "invalid/duplicate local service")); return;
         }
         self->services_.emplace(id, std::move(stub));
-        promise->set_value();
+        promise->set_value(Result<void>{});
     });
     return future;
 }
-std::future<void> Endpoint::unbind(ServiceId id) {
-    auto promise = std::make_shared<std::promise<void>>();
+std::future<Result<void>> Endpoint::unbind(ServiceId id) {
+    auto promise = std::make_shared<std::promise<Result<void>>>();
     auto future = promise->get_future();
     asio::post(strand_, [self = shared_from_this(), id, promise] {
         self->services_.erase(id);
-        promise->set_value(); // Already dispatched calls retain their Stub.
+        promise->set_value(Result<void>{}); // Already dispatched calls retain their Stub.
     });
     return future;
 }
-std::future<Bytes> Endpoint::asyncCall(ServiceAddress address, OperationId operation, Bytes payload,
+std::future<Result<Bytes>> Endpoint::asyncCall(ServiceAddress address, OperationId operation, Bytes payload,
                                       std::chrono::milliseconds timeout) {
-    auto promise = std::make_shared<std::promise<Bytes>>();
+    auto promise = std::make_shared<std::promise<Result<Bytes>>>();
     auto future = promise->get_future();
     const auto size = payload.size();
     if (timeout.count() <= 0 || (!address.endpoint && address.service) || (address.endpoint && !address.service) ||
         size > FrameCodec::maxWireSize - FrameCodec::headerSize) {
-        promise->set_exception(failure(ErrorCode::InvalidArgument, "invalid call arguments")); return future;
+        promise->set_value(failure(ErrorCode::InvalidArgument, "invalid call arguments")); return future;
     }
     auto calls = reservedCalls_.load();
     do {
         if (calls >= limits_.maxPendingCalls) {
-            promise->set_exception(failure(ErrorCode::ResourceLimit, "pending call limit")); return future;
+            promise->set_value(failure(ErrorCode::ResourceLimit, "pending call limit")); return future;
         }
     } while (!reservedCalls_.compare_exchange_weak(calls, calls + 1));
     auto bytes = reservedBytes_.load();
     do {
         if (size > limits_.maxPendingBytes || bytes > limits_.maxPendingBytes - size) {
             reservedCalls_.fetch_sub(1);
-            promise->set_exception(failure(ErrorCode::ResourceLimit, "pending byte limit")); return future;
+            promise->set_value(failure(ErrorCode::ResourceLimit, "pending byte limit")); return future;
         }
     } while (!reservedBytes_.compare_exchange_weak(bytes, bytes + size));
     const auto now = std::chrono::steady_clock::now();
@@ -111,18 +113,18 @@ std::future<Bytes> Endpoint::asyncCall(ServiceAddress address, OperationId opera
         std::chrono::steady_clock::time_point::max() - now);
     if (timeout > remaining) {
         reservedCalls_.fetch_sub(1); reservedBytes_.fetch_sub(size);
-        promise->set_exception(failure(ErrorCode::InvalidArgument, "timeout overflow")); return future;
+        promise->set_value(failure(ErrorCode::InvalidArgument, "timeout overflow")); return future;
     }
     const auto deadline = now + timeout;
     asio::post(strand_, [self = shared_from_this(), address, operation, payload = std::move(payload),
                          promise, size, deadline]() mutable {
         if (self->state_ != State::Running || !self->nextRequest_) {
             self->reservedCalls_.fetch_sub(1); self->reservedBytes_.fetch_sub(size);
-            promise->set_exception(failure(ErrorCode::Closed, "Endpoint not connected or IDs exhausted")); return;
+            promise->set_value(failure(ErrorCode::Closed, "Endpoint not connected or IDs exhausted")); return;
         }
         if (deadline <= std::chrono::steady_clock::now()) {
             self->reservedCalls_.fetch_sub(1); self->reservedBytes_.fetch_sub(size);
-            promise->set_exception(failure(ErrorCode::Timeout, "deadline expired before send")); return;
+            promise->set_value(failure(ErrorCode::Timeout, "deadline expired before send")); return;
         }
         ServiceId bootstrapService = 0;
         if (!self->identity()) {
@@ -133,7 +135,7 @@ std::future<Bytes> Endpoint::asyncCall(ServiceAddress address, OperationId opera
                 bootstrapService = ControlCodec::decodeRegistration(payload).service;
             } catch (const std::invalid_argument&) {
                 self->reservedCalls_.fetch_sub(1); self->reservedBytes_.fetch_sub(size);
-                promise->set_exception(failure(ErrorCode::InvalidArgument, "session not registered")); return;
+                promise->set_value(failure(ErrorCode::InvalidArgument, "session not registered")); return;
             }
             self->initializing_ = true;
         }
@@ -160,9 +162,9 @@ std::future<Bytes> Endpoint::asyncCall(ServiceAddress address, OperationId opera
 Bytes Endpoint::call(ServiceAddress address, OperationId operation, Bytes payload, std::chrono::milliseconds timeout) {
     if (io_.get_executor().running_in_this_thread())
         throw Error(ErrorCode::WouldBlock, "blocking RPC forbidden on Endpoint I/O context");
-    return asyncCall(address, operation, std::move(payload), timeout).get();
+    return asyncCall(address, operation, std::move(payload), timeout).get().value();
 }
-void Endpoint::complete(RequestId id, std::exception_ptr error, Bytes payload) {
+void Endpoint::complete(RequestId id, std::optional<Failure> error, Bytes payload) {
     auto found = pending_.find(id);
     if (found == pending_.end()) return;
     auto pending = std::move(found->second);
@@ -170,7 +172,7 @@ void Endpoint::complete(RequestId id, std::exception_ptr error, Bytes payload) {
     pending.timer->cancel();
     reservedCalls_.fetch_sub(1); reservedBytes_.fetch_sub(pending.bytes);
     if (pending.bootstrapService) initializing_ = false;
-    if (error) pending.promise->set_exception(error);
+    if (error) pending.promise->set_value(*error);
     else pending.promise->set_value(std::move(payload));
     // Failed/ambiguous bootstrap must not reuse a potentially registered session.
     if (error && pending.bootstrapService && state_ != State::Closed) shutdown(error);
@@ -210,8 +212,10 @@ void Endpoint::receive(Bytes frame) {
         if (identity() && message.destination == identity()) request(std::move(message));
         return;
     }
-    // Event subscription/Handler integration is a separate phase; it never completes a call.
-    if (message.type == MessageType::Event) return;
+    if (message.type == MessageType::Event) {
+        if (identity() && message.destination==identity()) event(std::move(message));
+        return;
+    }
     auto found = pending_.find(message.request);
     if (found == pending_.end()) return; // Late/unknown response.
     const auto& expected = found->second;
@@ -230,8 +234,7 @@ void Endpoint::receive(Bytes frame) {
         }
     }
     if (message.type == MessageType::Error)
-        complete(message.request, std::make_exception_ptr(Error(ErrorCode::Remote, "remote RPC error",
-                                                                message.status, {}, std::move(message.payload))));
+        complete(message.request, Failure{ErrorCode::Remote, "remote RPC error",message.status,{},std::move(message.payload)});
     else complete(message.request, {}, std::move(message.payload));
 }
 void Endpoint::request(ProtocolMessage message) {
@@ -271,12 +274,96 @@ void Endpoint::respond(ProtocolMessage request, Reply reply) {
         });
     });
 }
-void Endpoint::shutdown(std::exception_ptr error) {
+std::future<Result<void>> Endpoint::setEventHandler(asio::any_io_executor executor, EventHandler handler) {
+    auto promise=std::make_shared<std::promise<Result<void>>>(); auto future=promise->get_future();
+    if (!handler) { promise->set_value(failure(ErrorCode::InvalidArgument,"empty event handler")); return future; }
+    auto slot=std::make_shared<EventSlot>(executor,std::move(handler));
+    asio::post(strand_,[self=shared_from_this(),slot,promise] {
+        if (self->state_==State::Closed) { promise->set_value(failure(ErrorCode::Closed,"Endpoint closed")); return; }
+        if (self->event_) self->event_->active=false;
+        self->event_=slot; promise->set_value(Result<void>{});
+    });
+    return future;
+}
+std::future<Result<void>> Endpoint::clearEventHandler() {
+    auto promise=std::make_shared<std::promise<Result<void>>>(); auto future=promise->get_future();
+    asio::post(strand_,[self=shared_from_this(),promise] {
+        if (self->event_) self->event_->active=false;
+        self->event_.reset(); promise->set_value(Result<void>{});
+    });
+    return future;
+}
+std::future<Result<void>> Endpoint::notify(ServiceAddress destination,OperationId operation,Bytes payload) {
+    auto promise=std::make_shared<std::promise<Result<void>>>(); auto future=promise->get_future();
+    if (!destination.endpoint || !destination.service || payload.size()>FrameCodec::maxWireSize-FrameCodec::headerSize) {
+        promise->set_value(failure(ErrorCode::InvalidArgument,"invalid event")); return future;
+    }
+    const auto size=payload.size()+FrameCodec::headerSize;
+    auto count=outgoingEvents_.load();
+    do {
+        if (count>=limits_.maxQueuedEvents) { promise->set_value(failure(ErrorCode::ResourceLimit,"outgoing event limit")); return future; }
+    } while (!outgoingEvents_.compare_exchange_weak(count,count+1));
+    auto bytes=outgoingEventBytes_.load();
+    do {
+        if (size>limits_.maxEventBytes || bytes>limits_.maxEventBytes-size) {
+            outgoingEvents_.fetch_sub(1); promise->set_value(failure(ErrorCode::ResourceLimit,"outgoing event byte limit")); return future;
+        }
+    } while (!outgoingEventBytes_.compare_exchange_weak(bytes,bytes+size));
+    asio::post(strand_,[self=shared_from_this(),destination,operation,payload=std::move(payload),promise,size]() mutable {
+        if (self->state_!=State::Running || !self->identity()) {
+            self->outgoingEvents_.fetch_sub(1); self->outgoingEventBytes_.fetch_sub(size);
+            promise->set_value(failure(ErrorCode::Closed,"Endpoint not registered")); return;
+        }
+        ProtocolMessage message; message.type=MessageType::Event; message.source=self->identity();
+        message.destination=destination.endpoint; message.service=destination.service; message.operation=operation;
+        message.payload=std::move(payload);
+        std::weak_ptr<Endpoint> weak=self;
+        self->connection_->asyncSend(MessageProtocol::encode(message),[promise,weak,size](auto ec) {
+            if (auto self=weak.lock()) { self->outgoingEvents_.fetch_sub(1); self->outgoingEventBytes_.fetch_sub(size); }
+            if (ec) promise->set_value(failure(ec==asio::error::no_buffer_space ? ErrorCode::ResourceLimit : ErrorCode::Disconnected,"event write failed",ec));
+            else promise->set_value(Result<void>{});
+        });
+    });
+    return future;
+}
+void Endpoint::event(ProtocolMessage message) {
+    if (!message.source) {
+        if (message.service || message.operation!=static_cast<OperationId>(DriverOperation::PeerDisconnected)) return;
+        EndpointId peer;
+        try { peer=ControlCodec::decodeEndpoint(message.payload); }
+        catch (const std::invalid_argument&) { shutdown(failure(ErrorCode::Disconnected,"invalid Driver event")); return; }
+        std::vector<RequestId> failed;
+        for (const auto& call:pending_) if (call.second.expected.endpoint==peer) failed.push_back(call.first);
+        for (auto id:failed) complete(id,Failure{ErrorCode::Remote,"peer disconnected",Status::Unavailable,{},{}});
+    }
+    auto slot=event_; if (!slot || !slot->active) return;
+    const auto size=message.payload.size()+FrameCodec::headerSize;
+    auto count=slot->frames.load();
+    do {
+        if (count>=limits_.maxQueuedEvents) { shutdown(failure(ErrorCode::ResourceLimit,"event queue full")); return; }
+    } while (!slot->frames.compare_exchange_weak(count,count+1));
+    auto bytes=slot->bytes.load();
+    do {
+        if (size>limits_.maxEventBytes || bytes>limits_.maxEventBytes-size) {
+            slot->frames.fetch_sub(1); shutdown(failure(ErrorCode::ResourceLimit,"event bytes full")); return;
+        }
+    } while (!slot->bytes.compare_exchange_weak(bytes,bytes+size));
+    std::weak_ptr<Endpoint> weak=shared_from_this();
+    asio::post(slot->executor,[weak,slot,message=std::move(message),size] {
+        try { if (slot->active) slot->callback(message); }
+        catch (...) { if (auto self=weak.lock()) asio::post(self->strand_,[self] {
+            self->shutdown(failure(ErrorCode::InvalidArgument,"event callback threw"));
+        }); }
+        slot->frames.fetch_sub(1); slot->bytes.fetch_sub(size);
+    });
+}
+void Endpoint::shutdown(std::optional<Failure> error) {
     if (state_ == State::Closed) return;
     state_ = State::Closed;
-    if (connecting_) { connecting_->set_exception(error); connecting_.reset(); }
+    if (connecting_) { connecting_->set_value(error.value()); connecting_.reset(); }
     while (!pending_.empty()) complete(pending_.begin()->first, error);
     services_.clear();
+    if (event_) event_->active=false;
     if (connection_) connection_->close();
 }
 void Endpoint::close() {

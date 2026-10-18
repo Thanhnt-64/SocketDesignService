@@ -99,7 +99,14 @@ address của provider trong payload; destination header vẫn là caller nhận
 Envelope codec không tự kiểm tra schema control payload: Driver/RPC phải chọn
 đúng ControlCodec decoder theo operation, và yêu cầu response Unregister rỗng.
 Không nhầm business operation Register=1 với Driver operation: service=0 mới
-xác định Driver API. Registry và việc xử lý các operation chưa được triển khai.
+xác định Driver API. Registry và các operation đã có trong Driver V1; xem [driver.md](driver.md).
+
+## Event hệ thống
+
+Driver phát Event PeerDisconnected với source=0, service=0, operation=4,
+requestId=0; payload đúng 8 byte endpoint ID khác 0 (big endian). Operation 4 là
+notification của Driver, không phải API control Request. Nó cho phép service
+cleanup subscriber mà không đẩy business subscription registry vào Driver.
 
 ## Ví dụ
 

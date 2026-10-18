@@ -1,56 +1,71 @@
 CXX ?= g++
-CPPFLAGS += -Iframework/runtime/include -DASIO_STANDALONE
-CXXFLAGS ?= -std=c++17 -Wall -Wextra -O0
-LDLIBS += -pthread
+AR ?= ar
 ASIO_INCLUDE ?= /usr/include
-TRANSPORT_CPPFLAGS := -Iframework/transport/include -Iframework/protocol/include -I$(ASIO_INCLUDE)
-TRANSPORT_SRCS := $(wildcard framework/transport/src/Tcp*.cpp)
+BUILD_DIR ?= build
+CPPFLAGS += -DASIO_STANDALONE -I$(ASIO_INCLUDE) -Iframework/protocol/include -Iframework/transport/include -Iframework/rpc/include -Iframework/runtime/include -Idriver/include -Iinterfaces/service_b/include -Iservices/service_b/include -Iexamples/support
+CXXFLAGS ?= -std=c++17 -Wall -Wextra -O0 -g
+LDLIBS += -pthread
+
 PROTOCOL_SRCS := $(wildcard framework/protocol/src/*.cpp)
-PROTOCOL_HEADERS := $(wildcard framework/protocol/include/*.h)
-TRANSPORT_HEADERS := $(wildcard framework/transport/include/Tcp*.h) $(PROTOCOL_HEADERS)
-
+TRANSPORT_SRCS := $(wildcard framework/transport/src/*.cpp)
 RPC_SRCS := $(wildcard framework/rpc/src/*.cpp)
-RPC_HEADERS := $(wildcard framework/rpc/include/*.h)
-
 RUNTIME_SRCS := $(wildcard framework/runtime/src/*.cpp)
-RUNTIME_HEADERS := $(wildcard framework/runtime/include/*.h)
-BUILD_DIR := build
-
-.PHONY: all runtime driver transport protocol rpc test clean
-all: runtime driver transport protocol rpc
+DRIVER_SRCS := driver/src/Driver.cpp
+DEMO_SRCS := interfaces/service_b/src/Service.cpp services/service_b/src/ServiceB.cpp
+obj = $(patsubst %.cpp,$(BUILD_DIR)/obj/%.o,$(1))
+CORE := $(BUILD_DIR)/librpc.a $(BUILD_DIR)/libtransport.a $(BUILD_DIR)/libprotocol.a
+ALL_LIBS := $(BUILD_DIR)/libdemo.a $(BUILD_DIR)/libdriver.a $(CORE) $(BUILD_DIR)/libruntime.a
+PROGRAMS := driver service_a service_b looper_demo looper_v1_test transport_test protocol_test rpc_test driver_test
+.PHONY: all libs driver services runtime transport protocol rpc test integration clean
+all: libs $(addprefix $(BUILD_DIR)/,$(PROGRAMS))
+libs: $(ALL_LIBS)
+driver: $(BUILD_DIR)/driver
+services: $(BUILD_DIR)/service_a $(BUILD_DIR)/service_b
 runtime: $(BUILD_DIR)/looper_demo $(BUILD_DIR)/looper_v1_test
-driver: $(BUILD_DIR)/driver_demo
 transport: $(BUILD_DIR)/transport_test
 protocol: $(BUILD_DIR)/protocol_test
 rpc: $(BUILD_DIR)/rpc_test
 
-$(BUILD_DIR):
-	mkdir -p $@
+$(BUILD_DIR)/obj/%.o: %.cpp Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-$(BUILD_DIR)/looper_demo: $(RUNTIME_SRCS) examples/looper/main.cpp $(RUNTIME_HEADERS) Makefile | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(RUNTIME_SRCS) examples/looper/main.cpp $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/libprotocol.a: $(call obj,$(PROTOCOL_SRCS))
+	$(AR) rcs $@ $^
+$(BUILD_DIR)/libtransport.a: $(call obj,$(TRANSPORT_SRCS))
+	$(AR) rcs $@ $^
+$(BUILD_DIR)/librpc.a: $(call obj,$(RPC_SRCS))
+	$(AR) rcs $@ $^
+$(BUILD_DIR)/libruntime.a: $(call obj,$(RUNTIME_SRCS))
+	$(AR) rcs $@ $^
+$(BUILD_DIR)/libdriver.a: $(call obj,$(DRIVER_SRCS))
+	$(AR) rcs $@ $^
+$(BUILD_DIR)/libdemo.a: $(call obj,$(DEMO_SRCS))
+	$(AR) rcs $@ $^
 
-$(BUILD_DIR)/looper_v1_test: $(RUNTIME_SRCS) tests/runtime/looper_v1_test.cpp $(RUNTIME_HEADERS) Makefile | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(RUNTIME_SRCS) tests/runtime/looper_v1_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/driver: $(call obj,driver/src/main.cpp) $(BUILD_DIR)/libdriver.a $(CORE)
+$(BUILD_DIR)/service_a: $(call obj,services/service_a/src/main.cpp) $(ALL_LIBS)
+$(BUILD_DIR)/service_b: $(call obj,services/service_b/src/main.cpp) $(ALL_LIBS)
+$(BUILD_DIR)/looper_demo: $(call obj,examples/looper/main.cpp) $(BUILD_DIR)/libruntime.a
+$(BUILD_DIR)/looper_v1_test: $(call obj,tests/runtime/looper_v1_test.cpp) $(BUILD_DIR)/libruntime.a
+$(BUILD_DIR)/transport_test: $(call obj,tests/transport/transport_test.cpp) $(CORE)
+$(BUILD_DIR)/protocol_test: $(call obj,tests/protocol/protocol_test.cpp) $(BUILD_DIR)/libprotocol.a
+$(BUILD_DIR)/rpc_test: $(call obj,tests/rpc/rpc_test.cpp) $(CORE)
+$(BUILD_DIR)/driver_test: $(call obj,tests/driver/driver_test.cpp) $(ALL_LIBS)
+$(addprefix $(BUILD_DIR)/,$(PROGRAMS)):
+	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
 
-$(BUILD_DIR)/driver_demo: driver/src/Driver.cpp driver/include/Driver.h examples/driver_demo/main.cpp Makefile | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) -Idriver/include -I$(ASIO_INCLUDE) $(CXXFLAGS) driver/src/Driver.cpp examples/driver_demo/main.cpp $(LDFLAGS) $(LDLIBS) -o $@
-
-$(BUILD_DIR)/transport_test: $(TRANSPORT_SRCS) $(PROTOCOL_SRCS) $(TRANSPORT_HEADERS) tests/transport/transport_test.cpp Makefile | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) $(TRANSPORT_CPPFLAGS) $(CXXFLAGS) $(TRANSPORT_SRCS) $(PROTOCOL_SRCS) tests/transport/transport_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
-
-$(BUILD_DIR)/protocol_test: $(PROTOCOL_SRCS) $(PROTOCOL_HEADERS) tests/protocol/protocol_test.cpp Makefile | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) -Iframework/protocol/include $(CXXFLAGS) $(PROTOCOL_SRCS) tests/protocol/protocol_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
-
-$(BUILD_DIR)/rpc_test: $(RPC_SRCS) $(RPC_HEADERS) $(TRANSPORT_SRCS) $(TRANSPORT_HEADERS) $(PROTOCOL_SRCS) tests/rpc/rpc_test.cpp Makefile | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) $(TRANSPORT_CPPFLAGS) -Iframework/rpc/include $(CXXFLAGS) $(RPC_SRCS) $(TRANSPORT_SRCS) $(PROTOCOL_SRCS) tests/rpc/rpc_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
-
-test: runtime transport protocol rpc
-	timeout 10 ./$(BUILD_DIR)/looper_v1_test
-	timeout 10 ./$(BUILD_DIR)/looper_demo
-	timeout 30 ./$(BUILD_DIR)/transport_test
-	timeout 10 ./$(BUILD_DIR)/protocol_test
-	timeout 45 ./$(BUILD_DIR)/rpc_test
-
+test: all
+	timeout 10 $(BUILD_DIR)/looper_v1_test
+	timeout 10 $(BUILD_DIR)/looper_demo
+	timeout 30 $(BUILD_DIR)/transport_test
+	timeout 10 $(BUILD_DIR)/protocol_test
+	timeout 45 $(BUILD_DIR)/rpc_test
+	timeout 45 $(BUILD_DIR)/driver_test
+	python3 tests/integration/process_test.py $(BUILD_DIR)
+integration: driver services
+	python3 tests/integration/process_test.py $(BUILD_DIR)
 clean:
 	rm -rf $(BUILD_DIR)
+
+-include $(shell find $(BUILD_DIR)/obj -name '*.d' 2>/dev/null)

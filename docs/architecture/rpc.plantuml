@@ -20,8 +20,8 @@ package "Service process B" {
 A <--> Driver : TCP / Protocol V1
 Driver <--> B : TCP / Protocol V1
 note bottom of Driver
-  Production V1 integration pending.
-  Current RPC integration tests use a test-only central router.
+  Production Driver V1 is used by component/process tests.
+  A test-only router remains for RPC fault injection.
 end note
 @enduml
 
@@ -46,8 +46,8 @@ Stub -> B : post completion
 B -> Driver : Response / Error
 Driver -> A : forward
 A -> A : verify metadata / complete promise once
-A --> Proxy : future ready
-Proxy --> Caller : bytes or Error exception
+A --> Proxy : Result ready
+Proxy --> Caller : bytes or Error thrown locally
 note over A,B
   I/O executors never wait for business execution or response.
 end note

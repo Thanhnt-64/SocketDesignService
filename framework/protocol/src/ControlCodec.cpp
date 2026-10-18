@@ -60,6 +60,16 @@ ServiceAddress ControlCodec::decodeAddress(const Bytes& bytes) {
     if (!address.endpoint || !address.service) throw std::invalid_argument("reserved service address");
     return address;
 }
+Bytes ControlCodec::encodeEndpoint(EndpointId endpoint) {
+    if (!endpoint) throw std::invalid_argument("reserved endpoint");
+    Bytes bytes; put(bytes,endpoint,8); return bytes;
+}
+EndpointId ControlCodec::decodeEndpoint(const Bytes& bytes) {
+    if (bytes.size()!=8) throw std::invalid_argument("invalid endpoint length");
+    auto id=get(bytes,0,8);
+    if (!id) throw std::invalid_argument("reserved endpoint");
+    return id;
+}
 Bytes ControlCodec::encodeServiceId(ServiceId service) {
     if (!service) throw std::invalid_argument("service zero is reserved for Driver");
     Bytes bytes;

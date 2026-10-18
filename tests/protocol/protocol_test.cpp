@@ -145,6 +145,10 @@ void controlPayloads() {
     rejects([&] { ControlCodec::decodeAddress(Bytes(13)); });
     rejects([&] { ControlCodec::decodeServiceId(Bytes(3)); });
     rejects([&] { ControlCodec::decodeServiceId(Bytes(4)); });
+    check(ControlCodec::decodeEndpoint(ControlCodec::encodeEndpoint(0x0102030405060708ULL))==0x0102030405060708ULL,"peer identity codec failed");
+    rejects([&] { ControlCodec::encodeEndpoint(0); });
+    rejects([&] { ControlCodec::decodeEndpoint(Bytes(7)); });
+    rejects([&] { ControlCodec::decodeEndpoint(Bytes(8)); });
     // Driver control uses the same envelope, not a second message format.
     ProtocolMessage call;
     call.operation = static_cast<OperationId>(DriverOperation::Register);

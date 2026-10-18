@@ -14,13 +14,14 @@ template<class T> T await(std::future<T> future) {
     check(future.wait_for(4s) == std::future_status::ready, "future did not complete");
     return future.get();
 }
-template<class T> void expect(std::future<T> future, ErrorCode code, Status status = Status::Ok) {
+template<class T> T await(std::future<Result<T>> future) {
+    check(future.wait_for(4s) == std::future_status::ready, "future did not complete");
+    return future.get().value();
+}
+template<class T> void expect(std::future<Result<T>> future, ErrorCode code, Status status = Status::Ok) {
     check(future.wait_for(4s) == std::future_status::ready, "error future did not complete");
-    try { future.get(); }
-    catch (const Error& error) {
-        check(error.code() == code && error.status() == status, "wrong RPC error"); return;
-    }
-    throw std::runtime_error("RPC unexpectedly succeeded");
+    const auto result=future.get();
+    check(!result.ok() && result.error()->code==code && result.error()->status==status,"wrong RPC error");
 }
 
 // TEST ONLY central router. Assigns session identities and acknowledges Register.
@@ -212,6 +213,10 @@ void timeoutsAndErrors() {
     check(proxy.call(1, {2}) == Bytes{2}, "late response corrupted next call");
     check(service->slowCalls == 1, "timed out request was retried");
     expect(proxy.asyncCall(999, {}), ErrorCode::Remote, Status::NotFound);
+    bool localException=false;
+    try { proxy.call(999,{}); }
+    catch (const Error& error) { localException=error.code()==ErrorCode::Remote && error.status()==Status::NotFound; }
+    check(localException,"synchronous call did not raise its error locally");
     expect(proxy.asyncCall(3, {}), ErrorCode::Remote, Status::InvalidRequest);
     expect(proxy.asyncCall(4, {}), ErrorCode::Remote, Status::InternalError);
     expect(proxy.asyncCall(6, {}), ErrorCode::Remote, Status::InternalError);

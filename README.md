@@ -1,93 +1,114 @@
 # SocketDesignService
 
-Framework IPC C++ theo mô hình Driver trung tâm, lấy cảm hứng từ Binder.
-Mọi request, response và event giữa các process service đều đi qua Driver.
-Mỗi service dùng kết nối TCP hai chiều tới Driver; không cần kết nối trực tiếp
-tới service khác để nhận API hoặc event.
+IPC C++17 mô phỏng mô hình Binder: **mọi request, response và event giữa các
+process đều đi qua Driver**. Service không mở kết nối trực tiếp tới service khác.
+Transport dùng standalone Asio (`asio.hpp`), không dùng Boost.
 
-## Cấu trúc theo layer
+## Các layer
 
 ```text
-framework/
-  protocol/       Envelope V1, MessageProtocol, FrameCodec, ControlCodec
-  transport/      TcpListener và TcpConnection (standalone Asio)
-  rpc/            Endpoint, Proxy, Stub, IService và Error
-  runtime/        Handler, Looper, MessageQueue, Message
-driver/           Gateway/router process: registry, sessions, forwarding
-interfaces/
-  service_b/      Interface, proxy/stub thử nghiệm của Service B
-  ada/            Interface và proxy/stub ADA
-  remote_diag/    Interface, proxy/stub và dữ liệu RemoteDiag
-services/
-  service_a/      Manager và adapter Handler của Service A
-  service_b/      Implementation phát event của Service B
-examples/
-  driver_demo/    Demo hiện tại: Driver và hai client trong cùng executable
-  looper/         Demo Handler/Looper
-tests/protocol/   Wire format, message validation và Driver control payloads
-tests/rpc/        Proxy/Stub, pending calls và central router dành riêng cho test
-tests/runtime/    Regression test hiện có của Looper
-tests/transport/  Framing, concurrency, backpressure và lifecycle TCP
-docs/
-  architecture/   Topology mục tiêu, layer và ghi chú migration
-  runtime/        Sơ đồ Looper hiện tại và các phương án thiết kế
-  domain/         Sơ đồ nghiệp vụ gateway/diagnostic
+framework/protocol/   Protocol V1, codec envelope/control payload
+framework/transport/  TcpConnection, TcpListener
+framework/rpc/        IService, Proxy, Stub, Endpoint, Result, Error
+framework/runtime/    Handler, Looper, MessageQueue
+driver/              Driver V1: sessions, registry, routing, disconnect
+interfaces/service_b/ Typed demo Proxy/Stub và business payload codec
+services/service_a/   API client + reverse API stub + Handler event adapter
+services/service_b/   API implementation + subscription ownership
+examples/support/     Process lifecycle helper cho demo
+tests/               runtime, protocol, transport, rpc, driver, integration
+docs/                Architecture và các bản phác thảo lưu trữ
 ```
 
-Các layer có header trong `include/` và implementation trong `src/`.
-Build output nằm trong `build/`, không ghi vào thư mục source.
+`make all` build toàn bộ source C++ đang hoạt động thành các static library,
+Driver, service A/B và các test. Các phác thảo ADA/RemoteDiag trước đây chưa phải
+C++ hợp lệ được giữ nguyên nội dung dưới dạng text trong `docs/archive`; chúng
+không được coi là component đang chạy. Diagnostic tái hiện lỗi toolchain trong
+`docs/diagnostics` là chương trình tùy chọn, không thuộc test ứng dụng.
 
-## Build và kiểm tra
+## Build và test
 
-Yêu cầu: C++17, GNU Make, pthread, standalone Asio headers và `timeout` (GNU coreutils).
-Transport và Driver dùng **standalone Asio** (`asio.hpp`), không phụ thuộc Boost.
-Nhúng thư viện local, rồi truyền `ASIO_INCLUDE` trỏ tới thư mục chứa `asio.hpp`.
+Cần g++ hỗ trợ C++17, GNU Make, pthread, GNU timeout và Python 3.
+Nhúng standalone Asio tại local rồi trỏ tới thư mục chứa `asio.hpp`:
 
 ```sh
-make runtime
-make protocol
-make transport
-make rpc
-make test
-
-# Khi standalone Asio được cài trong /usr/include:
-make driver
-
-# Hoặc chỉ định thư mục chứa asio.hpp:
-make all ASIO_INCLUDE=/path/to/asio/include
+make -j2 all ASIO_INCLUDE=/path/to/asio/include
+make test ASIO_INCLUDE=/path/to/asio/include
 ```
 
-Trong cloud environment đã chuẩn bị, dependency hiện nằm ngoài checkout:
+Môi trường cloud hiện tại:
 
 ```sh
-make all ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
+make -j2 all ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
 make test ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
 ```
 
-`make test` chạy assertion test `looper_v1_test`, demo Looper, protocol, transport và RPC test có timeout.
-RPC test đi qua router trung tâm dành riêng cho test; chưa xác minh Driver production hoặc subscription/event end-to-end.
+Các target nhỏ: `libs`, `driver`, `services`, `runtime`, `protocol`, `transport`,
+`rpc`, `integration`. Object/dependency files được cache trong `build/obj`.
+Khi đổi compiler flags, dùng `BUILD_DIR` khác hoặc `make clean` để tránh dùng
+nhầm object cũ. Có thể dùng `CXXFLAGS`, `LDFLAGS`, `ASIO_INCLUDE` để override.
 
-`build/driver_demo` là demo cũ có listener port 9000 và hai client tích hợp.
-Nó chưa có shutdown hoàn chỉnh và có thể treo khi join thread; protocol text
-chưa xử lý TCP fragmentation/coalescing. Không đưa demo này vào `make test`
-như một kiểm thử thành công giả. Có thể khảo sát với
-`timeout 6 stdbuf -oL -eL ./build/driver_demo` (exit 124 là timeout, không phải pass).
+`make test` chạy tất cả unit/component test và test Driver/A/B ở ba process thật.
+Test integration dùng port Driver tạm thời, tự dọn process sau khi chạy và kiểm tra
+API thuận/ngược, event qua Handler/Looper, unsubscribe, SIGKILL subscriber,
+provider restart và graceful shutdown.
 
-## Phạm vi hiện tại
+## Chạy thủ công — ba terminal
 
-Runtime, transport mới và Driver demo build được. Transport đã thay bằng
-`TcpListener`/`TcpConnection`, dùng envelope Protocol V1 mới. Protocol encode/decode
-và payload điều khiển Driver đã được kiểm thử; xem
-[protocol.md](docs/architecture/protocol.md). V1 không tương thích packet cũ.
-Lõi RPC đã có generic `IService`, `Proxy`, `Stub`, `Endpoint`, xử lý pending calls,
-timeout, lỗi và bước nhận identity từ Register response. Xem
-[rpc.md](docs/architecture/rpc.md). Registry/router V1 production, service discovery
-và subscription/event chưa được tích hợp. Các interface/service mẫu cũ vẫn là
-bản phác thảo, chưa thuộc target `all`.
+```sh
+./build/driver 9000
+./build/service_b 9000
+./build/service_a 9000
+```
 
-Đặc biệt, tên Bp/Bn và các tham chiếu lớp socket cũ trong bản phác thảo chưa
-được chuyển sang RPC endpoint. Thiết kế và API transport nằm trong
-[docs/architecture/transport.md](docs/architecture/transport.md). Topology mục tiêu nằm trong
-[docs/architecture/layers.plantuml](docs/architecture/layers.plantuml).
-Danh sách dọn file nằm trong
-[docs/architecture/migration.md](docs/architecture/migration.md).
+A chạy self-test và thoát; B/Driver nhận SIGINT/SIGTERM để shutdown.
+Driver CLI bind loopback; API Driver::create cho phép cấu hình endpoint khác.
+`service_a 9000 --linger observer` giữ subscription tới khi nhận signal.
+`service_a 9000 --count probe` in số subscriber B đang giữ.
+
+## Subscription nằm ở service
+
+B lưu `(subscriber endpoint, subscription token)`, kiểm tra ownership khi
+unsubscribe và cleanup khi Driver báo `PeerDisconnected`. A cài event handler
+trước Subscribe, kiểm tra provider/token và enqueue sang Handler/Looper có giới
+hạn. RPC không sở hữu subscriber registry và Driver không hiểu payload nghiệp vụ.
+
+RPC chỉ cung cấp `notify`, event handler trên executor riêng và giới hạn queue.
+Queue overflow đóng endpoint để tránh drop event âm thầm; B nhận peer-disconnect
+và dọn subscriber. Notify completion chỉ xác nhận ghi socket tới Driver.
+
+## API bất đồng bộ và lỗi
+
+Các API async của Endpoint trả `future<Result<T>>`. `get()` trả dữ liệu kết quả/lỗi;
+`value()` trả value hoặc ném Error tại thread gọi. Synchronous Proxy::call vẫn trả
+Bytes hoặc ném Error. Không truyền shared exception_ptr giữa các I/O/caller thread.
+
+```cpp
+auto result = endpoint->asyncCall(address, method, arguments).get();
+if (!result.ok()) { /* inspect result.error() */ }
+auto bytes = result.value();
+```
+
+Chi tiết: [Protocol](docs/architecture/protocol.md),
+[Transport](docs/architecture/transport.md), [RPC](docs/architecture/rpc.md),
+[Driver](docs/architecture/driver.md), [Subscription](docs/architecture/events.md).
+
+Protocol V1 không tương thích packet text/42-byte cũ; Driver demo cũ đã bỏ.
+Chưa có auto-reconnect/retry, persisted subscriptions hoặc event replay qua
+reconnect. Timeout không hủy business operation đã bắt đầu.
+
+## Sanitizer
+
+Dùng output directory riêng, không dùng object thường cho sanitizer:
+
+```sh
+make -j2 test BUILD_DIR=build-asan ASIO_INCLUDE=/path/to/asio/include \
+  CXXFLAGS='-std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
+make -j2 test BUILD_DIR=build-tsan ASIO_INCLUDE=/path/to/asio/include \
+  CXXFLAGS='-std=c++17 -Wall -Wextra -O1 -g -fsanitize=thread -fno-omit-frame-pointer'
+```
+
+Full suite gồm unit/component và test ba process đã pass với ASan/UBSan và TSan
+trong cloud environment. Không thêm suppression. GCC vẫn cảnh báo compile-time
+về atomic_thread_fence của Asio khi build TSan; runtime không báo race trong suite.
+Kết quả này không phải chứng minh không còn mọi race/bug có thể xảy ra.
