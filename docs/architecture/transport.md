@@ -69,7 +69,8 @@ deadline và giới hạn frame/write queue.
 Đã bỏ `Socket`, `CSocket`, `SSocket`, cùng wrapper kế thừa socket
 `IClientService` và `IServerSocket` (`IServerService.h`). Những service/interface
 phác thảo trong `interfaces/` và `services/` còn nhắc tên lớp cũ và chưa build
-được từ trước; cần chuyển sang composition với RPC endpoint ở bước tiếp theo.
+được từ trước; cần chuyển sang typed adapters compose RPC Endpoint mới.
+Lõi RPC hiện có trong [rpc.md](rpc.md), chưa gồm subscription/event.
 Không thêm compatibility shim giả lập RPC bằng raw socket.
 
 Driver demo hiện vẫn dùng standalone Asio và protocol text cũ, chưa dùng transport

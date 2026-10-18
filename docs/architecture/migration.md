@@ -1,6 +1,8 @@
 # Sắp xếp repository theo layer
 
-Tài liệu này ghi lại đợt di chuyển thư mục ban đầu. Sau đó transport cũ và hai
+Tài liệu này ghi lại đợt di chuyển thư mục ban đầu. Các base RPC cũ
+`BnInterface`, `BpInterface`, `IBpInterface`, `ICallbackFunc` cũng đã được thay bằng
+`IService`, `Proxy`, `Stub`, `Endpoint`; xem [rpc.md](rpc.md). Sau đó transport cũ và hai
 wrapper `IClientService`/`IServerSocket` đã được thay thế; xem
 [transport.md](transport.md) cho trạng thái hiện tại và phạm vi tích hợp còn lại.
 

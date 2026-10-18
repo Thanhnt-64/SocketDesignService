@@ -133,4 +133,5 @@ thảo cũ chuyển đổi dần; code mới dùng `ipc::Bytes`.
 transport và Looper. Protocol test có golden byte fixture độc lập, các loại
 message/routing ID, mọi prefix bị truncate của packet mẫu, trailing bytes,
 header sai, biên kích thước, payload control và corpus 4000 input ngẫu nhiên
-cố định seed. Đây chưa phải test routing/RPC/subscription end-to-end.
+cố định seed. Protocol test không chứng minh routing/RPC/subscription end-to-end.
+Lõi RPC và test qua router trung tâm riêng được mô tả trong [rpc.md](rpc.md).

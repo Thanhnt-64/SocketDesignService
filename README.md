@@ -11,7 +11,7 @@ tới service khác để nhận API hoặc event.
 framework/
   protocol/       Envelope V1, MessageProtocol, FrameCodec, ControlCodec
   transport/      TcpListener và TcpConnection (standalone Asio)
-  rpc/            Abstraction Bp/Bn và callback (bản phác thảo)
+  rpc/            Endpoint, Proxy, Stub, IService và Error
   runtime/        Handler, Looper, MessageQueue, Message
 driver/           Gateway/router process: registry, sessions, forwarding
 interfaces/
@@ -25,6 +25,7 @@ examples/
   driver_demo/    Demo hiện tại: Driver và hai client trong cùng executable
   looper/         Demo Handler/Looper
 tests/protocol/   Wire format, message validation và Driver control payloads
+tests/rpc/        Proxy/Stub, pending calls và central router dành riêng cho test
 tests/runtime/    Regression test hiện có của Looper
 tests/transport/  Framing, concurrency, backpressure và lifecycle TCP
 docs/
@@ -46,6 +47,7 @@ Nhúng thư viện local, rồi truyền `ASIO_INCLUDE` trỏ tới thư mục c
 make runtime
 make protocol
 make transport
+make rpc
 make test
 
 # Khi standalone Asio được cài trong /usr/include:
@@ -62,8 +64,8 @@ make all ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
 make test ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
 ```
 
-`make test` chạy assertion test `looper_v1_test`, demo Looper, protocol và transport test có timeout.
-Target này chưa kiểm thử RPC hoặc event end-to-end.
+`make test` chạy assertion test `looper_v1_test`, demo Looper, protocol, transport và RPC test có timeout.
+RPC test đi qua router trung tâm dành riêng cho test; chưa xác minh Driver production hoặc subscription/event end-to-end.
 
 `build/driver_demo` là demo cũ có listener port 9000 và hai client tích hợp.
 Nó chưa có shutdown hoàn chỉnh và có thể treo khi join thread; protocol text
@@ -77,8 +79,11 @@ Runtime, transport mới và Driver demo build được. Transport đã thay b�
 `TcpListener`/`TcpConnection`, dùng envelope Protocol V1 mới. Protocol encode/decode
 và payload điều khiển Driver đã được kiểm thử; xem
 [protocol.md](docs/architecture/protocol.md). V1 không tương thích packet cũ.
-Chưa triển khai RPC mới, registry/router V1 hoặc chuyển Driver demo sang V1.
-RPC abstractions, interfaces và services còn là bản phác thảo, chưa thuộc target `all`.
+Lõi RPC đã có generic `IService`, `Proxy`, `Stub`, `Endpoint`, xử lý pending calls,
+timeout, lỗi và bước nhận identity từ Register response. Xem
+[rpc.md](docs/architecture/rpc.md). Registry/router V1 production, service discovery
+và subscription/event chưa được tích hợp. Các interface/service mẫu cũ vẫn là
+bản phác thảo, chưa thuộc target `all`.
 
 Đặc biệt, tên Bp/Bn và các tham chiếu lớp socket cũ trong bản phác thảo chưa
 được chuyển sang RPC endpoint. Thiết kế và API transport nằm trong

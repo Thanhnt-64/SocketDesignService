@@ -1,0 +1,54 @@
+@startuml rpc_components
+title Generic RPC components - all service traffic passes through Driver
+package "Service process A" {
+  [Typed proxy adapter] as TypedProxy
+  [Proxy] as Proxy
+  [Endpoint A] as A
+  TypedProxy --> Proxy
+  Proxy --> A
+}
+[Driver router] as Driver
+package "Service process B" {
+  [Endpoint B] as B
+  [Stub] as Stub
+  [IService typed adapter] as Adapter
+  [Business implementation] as Impl
+  B --> Stub : enqueue on service executor
+  Stub --> Adapter
+  Adapter --> Impl
+}
+A <--> Driver : TCP / Protocol V1
+Driver <--> B : TCP / Protocol V1
+note bottom of Driver
+  Production V1 integration pending.
+  Current RPC integration tests use a test-only central router.
+end note
+@enduml
+
+@startuml rpc_sequence
+title Synchronous API semantics with asynchronous network I/O
+actor "Application thread" as Caller
+participant Proxy
+participant "Endpoint A / I/O" as A
+participant Driver
+participant "Endpoint B / I/O" as B
+participant "Stub / service executor" as Stub
+participant IService
+Caller -> Proxy : call(operation, payload)
+Proxy -> A : asyncCall, then wait future on caller
+A -> A : reserve / allocate id / insert pending / timer
+A -> Driver : Request
+Driver -> B : forward
+B -> Stub : dispatch
+Stub -> IService : invoke(operation, payload, context)
+IService --> Stub : Reply
+Stub -> B : post completion
+B -> Driver : Response / Error
+Driver -> A : forward
+A -> A : verify metadata / complete promise once
+A --> Proxy : future ready
+Proxy --> Caller : bytes or Error exception
+note over A,B
+  I/O executors never wait for business execution or response.
+end note
+@enduml
