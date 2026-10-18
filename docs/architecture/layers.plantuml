@@ -1,0 +1,46 @@
+@startuml
+title Target topology: all service communication passes through Driver
+skinparam componentStyle rectangle
+
+package "Service A process" {
+  [Business A] as A
+  [Bp / Bn A] as ProxyA
+  [IPC endpoint A] as EndpointA
+  [Handler / Looper A] as LoopA
+  A --> ProxyA
+  ProxyA <--> EndpointA
+  EndpointA --> LoopA : received events
+  LoopA --> A
+}
+
+package "Driver process" {
+  [TCP listener / sessions] as Sessions
+  [Registry / router] as Router
+  Sessions <--> Router : route validated envelope
+}
+
+package "Service B process" {
+  [IPC endpoint B] as EndpointB
+  [Bp / Bn B] as ProxyB
+  [Business B] as B
+  [Handler / Looper B] as LoopB
+  EndpointB <--> ProxyB
+  ProxyB --> B
+  EndpointB --> LoopB : received events
+  LoopB --> B
+}
+
+EndpointA <--> Sessions : TCP full-duplex
+EndpointB <--> Sessions : TCP full-duplex
+
+note bottom of Router
+  Routes REQUEST, RESPONSE, EVENT and ERROR.
+  Business payload stays opaque to Driver.
+  No direct service-to-service connection.
+end note
+
+note bottom of EndpointA
+  Target design, not a claim of implemented RPC.
+  Owns pending calls, correlation and timeouts.
+end note
+@enduml

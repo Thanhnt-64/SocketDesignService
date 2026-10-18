@@ -1,0 +1,79 @@
+# SocketDesignService
+
+Framework IPC C++ theo mô hình Driver trung tâm, lấy cảm hứng từ Binder.
+Mọi request, response và event giữa các process service đều đi qua Driver.
+Mỗi service dùng kết nối TCP hai chiều tới Driver; không cần kết nối trực tiếp
+tới service khác để nhận API hoặc event.
+
+## Cấu trúc theo layer
+
+```text
+framework/
+  protocol/       SocketBuffer và codec MessageProtocol
+  transport/      Socket, CSocket, SSocket (bản phác thảo)
+  rpc/            Abstraction Bp/Bn và callback (bản phác thảo)
+  runtime/        Handler, Looper, MessageQueue, Message
+driver/           Gateway/router process: registry, sessions, forwarding
+interfaces/
+  service_b/      Interface, proxy/stub thử nghiệm của Service B
+  ada/            Interface và proxy/stub ADA
+  remote_diag/    Interface, proxy/stub và dữ liệu RemoteDiag
+services/
+  service_a/      Manager và adapter Handler của Service A
+  service_b/      Implementation phát event của Service B
+examples/
+  driver_demo/    Demo hiện tại: Driver và hai client trong cùng executable
+  looper/         Demo Handler/Looper
+tests/runtime/    Regression test hiện có của Looper
+docs/
+  architecture/   Topology mục tiêu, layer và ghi chú migration
+  runtime/        Sơ đồ Looper hiện tại và các phương án thiết kế
+  domain/         Sơ đồ nghiệp vụ gateway/diagnostic
+```
+
+Các layer có header trong `include/` và implementation trong `src/`.
+Build output nằm trong `build/`, không ghi vào thư mục source.
+
+## Build và kiểm tra
+
+Yêu cầu: C++17, GNU Make, pthread và `timeout` (GNU coreutils).
+Demo Driver hiện vẫn dùng **standalone Asio**, chưa được chuyển sang Boost.Asio.
+
+```sh
+make runtime
+make test
+
+# Khi standalone Asio được cài trong /usr/include:
+make driver
+
+# Hoặc chỉ định thư mục chứa asio.hpp:
+make all ASIO_INCLUDE=/path/to/asio/include
+```
+
+Trong cloud environment đã chuẩn bị, dependency hiện nằm ngoài checkout:
+
+```sh
+make all ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
+```
+
+`make test` chạy assertion test `looper_v1_test` và demo Looper có timeout.
+Target này chưa kiểm thử RPC hoặc event end-to-end.
+
+`build/driver_demo` là demo cũ có listener port 9000 và hai client tích hợp.
+Nó chưa có shutdown hoàn chỉnh và có thể treo khi join thread; protocol text
+chưa xử lý TCP fragmentation/coalescing. Không đưa demo này vào `make test`
+như một kiểm thử thành công giả. Có thể khảo sát với
+`timeout 6 stdbuf -oL -eL ./build/driver_demo` (exit 124 là timeout, không phải pass).
+
+## Phạm vi hiện tại
+
+Đợt thay đổi này tổ chức lại file và build entry point, chưa triển khai kiến trúc
+RPC mới. Runtime và Driver demo build được. Protocol, transport, RPC abstractions,
+interfaces và services vẫn chứa các lỗi/phần chưa hoàn thiện đã phát hiện khi
+review; chúng chưa thuộc target `all`.
+
+Đặc biệt, tên Bp/Bn và quan hệ service kế thừa socket trong bản phác thảo chưa
+được sửa. Topology mục tiêu nằm trong
+[docs/architecture/layers.plantuml](docs/architecture/layers.plantuml).
+Danh sách dọn file nằm trong
+[docs/architecture/migration.md](docs/architecture/migration.md).
