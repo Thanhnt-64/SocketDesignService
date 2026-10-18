@@ -25,8 +25,7 @@ Endpoint::~Endpoint() {
     auto error = failure(ErrorCode::Closed, "Endpoint destroyed");
     if (connecting_) connecting_->set_value(error);
     for (auto& entry : pending_) {
-        std::error_code ignored;
-        entry.second.timer->cancel(ignored);
+        entry.second.timer->cancel();
         entry.second.promise->set_value(error);
     }
     if (event_) event_->active=false;

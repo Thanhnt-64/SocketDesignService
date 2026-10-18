@@ -2,3 +2,4 @@
 /.deps/
 /build-asan/
 /build-tsan/
+/asio
