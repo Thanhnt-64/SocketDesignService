@@ -5,17 +5,20 @@ LDLIBS += -pthread
 ASIO_INCLUDE ?= /usr/include
 TRANSPORT_CPPFLAGS := -Iframework/transport/include -Iframework/protocol/include -I$(ASIO_INCLUDE)
 TRANSPORT_SRCS := $(wildcard framework/transport/src/Tcp*.cpp)
-TRANSPORT_HEADERS := $(wildcard framework/transport/include/Tcp*.h) framework/protocol/include/FrameCodec.h
+PROTOCOL_SRCS := $(wildcard framework/protocol/src/*.cpp)
+PROTOCOL_HEADERS := $(wildcard framework/protocol/include/*.h)
+TRANSPORT_HEADERS := $(wildcard framework/transport/include/Tcp*.h) $(PROTOCOL_HEADERS)
 
 RUNTIME_SRCS := $(wildcard framework/runtime/src/*.cpp)
 RUNTIME_HEADERS := $(wildcard framework/runtime/include/*.h)
 BUILD_DIR := build
 
-.PHONY: all runtime driver transport test clean
-all: runtime driver transport
+.PHONY: all runtime driver transport protocol test clean
+all: runtime driver transport protocol
 runtime: $(BUILD_DIR)/looper_demo $(BUILD_DIR)/looper_v1_test
 driver: $(BUILD_DIR)/driver_demo
 transport: $(BUILD_DIR)/transport_test
+protocol: $(BUILD_DIR)/protocol_test
 
 $(BUILD_DIR):
 	mkdir -p $@
@@ -29,13 +32,17 @@ $(BUILD_DIR)/looper_v1_test: $(RUNTIME_SRCS) tests/runtime/looper_v1_test.cpp $(
 $(BUILD_DIR)/driver_demo: driver/src/Driver.cpp driver/include/Driver.h examples/driver_demo/main.cpp Makefile | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) -Idriver/include -I$(ASIO_INCLUDE) $(CXXFLAGS) driver/src/Driver.cpp examples/driver_demo/main.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-$(BUILD_DIR)/transport_test: $(TRANSPORT_SRCS) $(TRANSPORT_HEADERS) tests/transport/transport_test.cpp Makefile | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) $(TRANSPORT_CPPFLAGS) $(CXXFLAGS) $(TRANSPORT_SRCS) tests/transport/transport_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/transport_test: $(TRANSPORT_SRCS) $(PROTOCOL_SRCS) $(TRANSPORT_HEADERS) tests/transport/transport_test.cpp Makefile | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(TRANSPORT_CPPFLAGS) $(CXXFLAGS) $(TRANSPORT_SRCS) $(PROTOCOL_SRCS) tests/transport/transport_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-test: runtime transport
+$(BUILD_DIR)/protocol_test: $(PROTOCOL_SRCS) $(PROTOCOL_HEADERS) tests/protocol/protocol_test.cpp Makefile | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) -Iframework/protocol/include $(CXXFLAGS) $(PROTOCOL_SRCS) tests/protocol/protocol_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+test: runtime transport protocol
 	timeout 10 ./$(BUILD_DIR)/looper_v1_test
 	timeout 10 ./$(BUILD_DIR)/looper_demo
 	timeout 30 ./$(BUILD_DIR)/transport_test
+	timeout 10 ./$(BUILD_DIR)/protocol_test
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -1,4 +1,5 @@
 #include "TcpListener.h"
+#include "MessageProtocol.h"
 #include <algorithm>
 #include <condition_variable>
 #include <future>
@@ -17,15 +18,16 @@ void check(bool value, const char* reason) {
 }
 
 Bytes frame(unsigned id, std::size_t payload = 32) {
-    Bytes bytes(ipc::FrameCodec::headerSize + payload, 0);
-    bytes[0] = 0xff; bytes[1] = 0xfe;
-    bytes[34] = static_cast<unsigned char>(bytes.size() >> 8);
-    bytes[35] = static_cast<unsigned char>(bytes.size());
-    bytes[36] = 1; // Opaque service/type fields must pass through unchanged.
-    bytes[40] = 3; bytes[41] = 7;
-    for (std::size_t i = 42; i < bytes.size(); ++i)
-        bytes[i] = static_cast<unsigned char>((id + i) % 251);
-    return bytes;
+    ipc::ProtocolMessage message;
+    message.type = ipc::MessageType::Event;
+    message.source = 11;
+    message.destination = 22;
+    message.service = 7;
+    message.operation = id;
+    message.payload.resize(payload);
+    for (std::size_t i = 0; i < payload; ++i)
+        message.payload[i] = static_cast<unsigned char>((id + i) % 251);
+    return ipc::MessageProtocol::encode(message);
 }
 
 struct Signals {
@@ -102,9 +104,9 @@ void fragmentationAndCoalescing() {
     asio::write(peer, asio::buffer(first.data(), 1));
     // Force partial-header and partial-body reads without relying on TCP write boundaries.
     std::this_thread::sleep_for(20ms);
-    asio::write(peer, asio::buffer(first.data() + 1, 41));
+    asio::write(peer, asio::buffer(first.data() + 1, ipc::FrameCodec::headerSize - 1));
     std::this_thread::sleep_for(20ms);
-    Bytes rest(first.begin() + 42, first.end());
+    Bytes rest(first.begin() + ipc::FrameCodec::headerSize, first.end());
     rest.insert(rest.end(), second.begin(), second.end());
     rest.insert(rest.end(), third.begin(), third.end());
     asio::write(peer, asio::buffer(rest));
@@ -149,14 +151,44 @@ void concurrentOwnedWrites() {
     check(clientSignals.sent.back() == asio::error::not_connected, "send after close not rejected");
 }
 
+void protocolEnvelopesOverTransport() {
+    Server server;
+    asio::io_context io;
+    tcp::socket peer(io);
+    peer.connect(server.listener->localEndpoint());
+    std::vector<Bytes> expected;
+    Bytes stream;
+    for (auto type : {ipc::MessageType::Request, ipc::MessageType::Response,
+                      ipc::MessageType::Event, ipc::MessageType::Error}) {
+        ipc::ProtocolMessage message;
+        message.type = type;
+        message.source = 0x0102030405060708ULL;
+        message.destination = 0x1112131415161718ULL;
+        message.service = 7; message.operation = 8;
+        message.request = type == ipc::MessageType::Event ? 0 : 0x899aabbccddeeff0ULL;
+        message.status = type == ipc::MessageType::Error ? ipc::Status::Unavailable : ipc::Status::Ok;
+        message.payload = {0, 0xff};
+        auto wire = ipc::MessageProtocol::encode(message);
+        expected.push_back(wire);
+        stream.insert(stream.end(), wire.begin(), wire.end());
+    }
+    asio::write(peer, asio::buffer(stream));
+    server.signals.wait([&] { return server.signals.frames.size() == expected.size(); });
+    std::lock_guard<std::mutex> lock(server.signals.mutex);
+    check(server.signals.frames == expected, "transport changed V1 envelopes");
+    for (const auto& bytes : server.signals.frames)
+        check(ipc::MessageProtocol::decode(bytes).destination == 0x1112131415161718ULL,
+              "V1 identity did not survive transport");
+}
+
 void badFramesAndDisconnect() {
     ipc::TransportLimits limits; limits.maxFrameBytes = 128;
     Server server(limits);
     asio::io_context io;
     std::vector<Bytes> invalid;
     auto magic = frame(1); magic[0] = 0; invalid.push_back(magic);
-    auto shortLength = frame(1); shortLength[34] = 0; shortLength[35] = 10; invalid.push_back(shortLength);
-    auto oversized = frame(1); oversized[34] = 1; oversized[35] = 0; invalid.push_back(oversized);
+    auto version = frame(1); version[2] = 2; invalid.push_back(version);
+    auto oversized = frame(1); oversized[4] = 0; oversized[5] = 0; oversized[6] = 1; oversized[7] = 0; invalid.push_back(oversized);
     auto partialHeader = frame(1); partialHeader.resize(12); invalid.push_back(partialHeader);
     auto partialBody = frame(1); partialBody.resize(45); invalid.push_back(partialBody);
     for (std::size_t i = 0; i < invalid.size(); ++i) {
@@ -168,7 +200,7 @@ void badFramesAndDisconnect() {
     std::lock_guard<std::mutex> lock(server.signals.mutex);
     check(server.signals.frames.empty(), "invalid/incomplete frame was delivered");
     check(server.signals.closed[0] == asio::error::invalid_argument, "bad magic accepted");
-    check(server.signals.closed[1] == asio::error::invalid_argument, "short declared length accepted");
+    check(server.signals.closed[1] == asio::error::invalid_argument, "unsupported version accepted");
     check(server.signals.closed[2] == asio::error::message_size, "oversize limit not enforced");
     check(server.signals.closed[3] == asio::error::eof && server.signals.closed[4] == asio::error::eof,
           "truncated stream did not close");
@@ -238,6 +270,7 @@ void failedConnectAndCloseBeforeConnect() {
 int main() {
     try {
         fragmentationAndCoalescing(); std::cout << "PASS framing: fragmented, coalesced, empty body\n";
+        protocolEnvelopesOverTransport(); std::cout << "PASS V1 request/response/event/error over TCP\n";
         concurrentOwnedWrites(); std::cout << "PASS concurrent owned writes and full-duplex echo\n";
         badFramesAndDisconnect(); std::cout << "PASS malformed, oversized, truncated frames\n";
         backpressureAndValidation(); std::cout << "PASS queue limits and outgoing validation\n";

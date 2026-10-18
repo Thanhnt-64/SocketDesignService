@@ -44,33 +44,22 @@ close/stop khi shutdown, không chỉ thả shared_ptr.
 
 ## Framing hiện tại
 
-`framework/protocol/include/FrameCodec.h` định nghĩa framing duy nhất cho
-transport mới, theo layout **MessageProtocol::toBytes() hiện có**:
+`framework/protocol/include/FrameCodec.h` dùng envelope **Protocol V1**, header
+44 byte và payload length uint32 big endian tại byte 4..7. Chi tiết layout,
+message types và routing identity trong [protocol.md](protocol.md).
 
-| Offset | Field |
-| --- | --- |
-| 0–1 | Magic FF FE |
-| 2–17 | Destination |
-| 18–33 | Source |
-| 34–35 | Tổng kích thước frame, big endian uint16 |
-| 36–39 | Service ID |
-| 40 | Type |
-| 41 | Method ID |
-| 42 trở đi | Payload |
+Đọc đủ header, kiểm tra magic/version/length/limit trước khi cấp phát và đọc body.
+Frame có payload rỗng hợp lệ. Transport không đọc service/type/request ID và
+không decode payload. RPC/Driver gọi `MessageProtocol::decode` để kiểm tra
+semantic header trước khi dispatch. Frame sai framing đóng connection.
 
-Đọc đủ 42 byte, kiểm tra magic/length/limit rồi mới cấp phát body và đọc đủ.
-Packet không hợp lệ đóng connection. Frame có body rỗng hợp lệ. TCP partial
-reads và coalescing không thay đổi message boundary. Transport không đọc ý nghĩa
-destination/type/method, không route và không phân biệt request/response/event.
+Frame tối đa mặc định 1 MiB, tổng byte chờ gửi mặc định 1 MiB. Admission reservation
+bao gồm frame đã post nhưng chưa vào write queue; vượt giới hạn trả
+`no_buffer_space` và không đóng connection. Chỉ một composed write chạy mỗi
+connection. Outgoing frame sai declared size bị reject trước khi gửi.
 
-Header tối thiểu 42 byte, frame tối đa mặc định 65535 byte, tổng byte chờ gửi
-mặc định 1 MiB. Admission reservation bao gồm frame đã post nhưng chưa vào write
-queue; vượt giới hạn trả `no_buffer_space` và không đóng connection. Chỉ một
-composed write chạy mỗi connection. Sender phải tạo frame có declared length
-đúng; outgoing frame sai bị reject trước khi gửi.
-
-Đây chưa phải protocol routing/RPC cuối cùng. `MessageProtocol` cũ vẫn cần sửa
-serializer/deserializer; layout khác trong `SSocket` đã bị bỏ cùng transport cũ.
+V1 thay thế layout 42 byte tạm thời của thiết kế transport đầu tiên, không tương
+thích wire format cũ. Protocol và transport được cập nhật/test cùng nhau.
 Read timeout, tổng số client và quota toàn process chưa được triển khai:
 Driver/runtime phải quản lý session admission; transport hiện chỉ có connect
 deadline và giới hạn frame/write queue.
