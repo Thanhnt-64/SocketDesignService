@@ -25,105 +25,121 @@ void SSocket::startAccept() {
     });
 }
 
-void SSocket::handleAccept(std::shared_ptr<asio::ip::tcp::socket> socket) {
-    auto session = std::make_shared<Session>();
-    session->id = nextClientId_++;
-    session->socket = socket;
-    session->readBuffer.resize(1024);
-
-    {
-        std::lock_guard<std::mutex> lock(sessionMutex_);
-        sessions_[session->id] = session;
-    }
-
-    std::cout << "New client connected, id=" << session->id << "\n";
-    doRead(session);
-}
-
 void SSocket::doRead(std::shared_ptr<Session> session) {
     if (!session || !session->socket) {
         return;
     }
 
     session->socket->async_read_some(asio::buffer(session->readBuffer),
-        [this, session](const system::error_code& ec, std::size_t len) {
+        const system::error_code& ec, std::size_t len {
             if (!ec) {
                 if (len == 0) {
                     doRead(session);
                     return;
                 }
 
-                SocketBuffer chunk(session->readBuffer.begin(), session->readBuffer.begin() + len);
-                if (session->expectedLength == 0 && chunk.size() >= 3 &&
-                    chunk[0] == 0xFF && chunk[1] == 0xFE) {
-                    session->expectedLength = static_cast<std::size_t>(chunk[2]);
-                }
+                // chunk nen là vector<uint8_t> rồi mới sử dụng parseMessage, fullData cũng vậy
+                std::vector<uint8_t> chunk(session->readBuffer.begin(), session->readBuffer.begin() + len);
 
                 session->pendingData.insert(session->pendingData.end(), chunk.begin(), chunk.end());
-                session->currentLength += chunk.size();
 
-                if (session->expectedLength != 0 && session->currentLength >= session->expectedLength) {
-                    SocketBuffer fullData(session->pendingData.begin(), session->pendingData.end());
+                while (true) {
+                    if (session->pendingData.size() < 4) {
+                        break;
+                    }
+
+                    if (session->pendingData[0] != 0xFF ||
+                        session->pendingData[1] != 0xFE) {
+                        std::cout << "Invalid packet header\n";
+                        session->pendingData.clear();
+                        break;
+                    }
+
+                    uint16_t packetLength =
+                        (static_cast<uint16_t>(session->pendingData[2]) << 8) |
+                        static_cast<uint16_t>(session->pendingData[3]);
+
+                    if (session->pendingData.size() < packetLength) {
+                        break;
+                    }
+
+                    std::vector<uint8_t> fullData(
+                        session->pendingData.begin(),
+                        session->pendingData.begin() + packetLength);
+
                     ParsedMessage msg = parseMessage(fullData);
-                    auto it = serviceHandlers_.find(msg.serviceID);
+
+                    uint32_t serviceId = msg.serviceID;
+                    uint8_t type = msg.type;
 
                     if (serviceId == 0 || type == 0) {
                         std::cout << "Invalid value service ID\n";
-                        session->pendingData.clear();
-                        session->expectedLength = 0;
-                        session->currentLength = 0;
-                        doRead(session);
-                        return;
-                    }
+                    } else {
+                        auto it = serviceHandlers_.find(serviceId);
 
-                    auto it = serviceHandlers_.find(serviceId);
-                    if (it != serviceHandlers_.end()) {
-                        SocketBuffer callbackData(fullData.begin() + 8, fullData.end());
-                        switch (type) {
-                        case 1:
-                            it->second->Transact(callbackData);
-                            break;
-                        case 2:
-                            it->second->onTransact(callbackData);
-                            break;
-                        default:
-                            break;
+                        if (it != serviceHandlers_.end()) {
+                            switch (type) {
+                            case 1:
+                                it->second->Transact(msg.payload);
+                                break;
+
+                            case 2:
+                                it->second->onTransact(msg.payload);
+                                break;
+
+                            default:
+                                break;
+                            }
                         }
                     }
 
-                    session->pendingData.clear();
-                    session->expectedLength = 0;
-                    session->currentLength = 0;
+                    // Xóa đúng packet vừa xử lý,
+                    // dữ liệu dư giữ lại cho packet tiếp theo
+                    session->pendingData.erase(
+                        session->pendingData.begin(),
+                        session->pendingData.begin() + packetLength);
                 }
 
                 doRead(session);
             } else if (ec == asio::error::eof) {
-                std::cout << "Client " << session->id << " disconnected\n";
-                std::lock_guard<std::mutex> lock(sessionMutex_);
-                sessions_.erase(session->id);
+                std::cout << "Driver disconnected\n";
             } else {
                 std::cerr << "Read error: " << ec.message() << "\n";
-                std::lock_guard<std::mutex> lock(sessionMutex_);
-                sessions_.erase(session->id);
             }
         });
 }
 
-void SSocket::doWrite(std::shared_ptr<Session> session, const SocketBuffer& buffer) {
-    asio::async_write(*session->socket,
-        asio::buffer(buffer.data(), buffer.size()),
-        [session](const system::error_code& ec, std::size_t /*len*/) {
+void SSocket::doWrite(
+    std::shared_ptr<Session> session,
+    const ParsedMessage& message) {
+
+    auto buffer = std::make_shared<std::vector<uint8_t>>(packingData(message));
+
+    asio::async_write(
+        *session->socket,
+        asio::buffer(buffer->data(), buffer->size()),
+        const system::error_code& ec,
+                          std::size_t /*len*/ 
+        {
             if (ec) {
-                std::cerr << "Write error (client " << session->id << "): " << ec.message() << "\n";
+                std::cerr << "Write error: "
+                          << ec.message()
+                          << "\n";
             }
         });
 }
 
-void SSocket::doWriteSync(std::shared_ptr<Session> session, const SocketBuffer& buffer) {
+void SSocket::doWriteSync(std::shared_ptr<Session> session, const ParsedMessage& message) {
+    std::vector<uint8_t> buffer = packingData(message);
+
     system::error_code ec;
+
     asio::write(*session->socket, asio::buffer(buffer.data(), buffer.size()), ec);
+
     if (ec) {
-        std::cerr << "Write error (client " << session->id << "): " << ec.message() << "\n";
+        std::cerr << "Write error: "
+                  << ec.message()
+                  << "\n";
     }
 }
 
@@ -155,49 +171,48 @@ void SSocket::registerServiceHandler(uint32_t serviceID,
 }
 
 
-SocketBuffer packingData(const std::string& destination,
-                         const std::string& source,
-                         uint32_t serviceID,
-                         uint8_t type,
-                         uint8_t methodID,
-                         const SocketBuffer& payload) {
+SocketBuffer packingData(const ParsedMessage& msg) {
     SocketBuffer buffer;
 
     // marker
     buffer.push_back(0xFF);
     buffer.push_back(0xFE);
 
-    // placeholder length (2 bytes)
+    // placeholder length
     buffer.push_back(0x00);
     buffer.push_back(0x00);
 
-    // destination (16 bytes, pad with 0)
-    std::string dest = destination;
+    // destination (16 bytes)
+    std::string dest = msg.destination;
     dest.resize(16, '\0');
     buffer.insert(buffer.end(), dest.begin(), dest.end());
 
-    // source (16 bytes, pad with 0)
-    std::string src = source;
+    // source (16 bytes)
+    std::string src = msg.source;
     src.resize(16, '\0');
     buffer.insert(buffer.end(), src.begin(), src.end());
 
     // serviceID (big endian)
-    buffer.push_back((serviceID >> 24) & 0xFF);
-    buffer.push_back((serviceID >> 16) & 0xFF);
-    buffer.push_back((serviceID >> 8) & 0xFF);
-    buffer.push_back(serviceID & 0xFF);
+    buffer.push_back((msg.serviceID >> 24) & 0xFF);
+    buffer.push_back((msg.serviceID >> 16) & 0xFF);
+    buffer.push_back((msg.serviceID >> 8) & 0xFF);
+    buffer.push_back(msg.serviceID & 0xFF);
 
     // type
-    buffer.push_back(type);
+    buffer.push_back(msg.type);
 
     // methodID
-    buffer.push_back(methodID);
+    buffer.push_back(msg.methodID);
 
     // payload
-    buffer.insert(buffer.end(), payload.begin(), payload.end());
+    buffer.insert(
+        buffer.end(),
+        msg.payload.begin(),
+        msg.payload.end());
 
     // update length
     uint16_t length = static_cast<uint16_t>(buffer.size());
+
     buffer[2] = (length >> 8) & 0xFF;
     buffer[3] = length & 0xFF;
 
@@ -213,21 +228,49 @@ SocketBuffer packingData(const std::string& destination,
 // 8: method ID
 // 9..end: payload
 
-ParsedMessage parseMessage(const SocketBuffer& buf) {
-    ParsedMessage msg;
+ParsedMessage parseMessage(const std::vector<uint8_t>& data)
+{
+    constexpr size_t HEADER_SIZE = 42;
 
-    if (buf.size() < 42) {
-        throw std::runtime_error("Invalid message length");
+    if (data.size() < HEADER_SIZE)
+    {
+        throw std::runtime_error("Message too short");
     }
 
-    uint16_t length = (buf[2] << 8) | buf[3];
-    msg.destination.assign(buf.begin() + 4, buf.begin() + 20);
-    msg.source.assign(buf.begin() + 20, buf.begin() + 36);
+    ParsedMessage msg;
 
-    msg.serviceID = (buf[36] << 24) | (buf[37] << 16) | (buf[38] << 8) | buf[39];
-    msg.type = buf[40];
-    msg.methodID = buf[41];
-    msg.payload.assign(buf.begin() + 42, buf.end());
+    msg.destination.assign(
+        reinterpret_cast<const char*>(&data[4]),
+        16);
+
+    auto pos = msg.destination.find('\0');
+    if (pos != std::string::npos)
+    {
+        msg.destination.resize(pos);
+    }
+
+    msg.source.assign(
+        reinterpret_cast<const char*>(&data[20]),
+        16);
+
+    pos = msg.source.find('\0');
+    if (pos != std::string::npos)
+    {
+        msg.source.resize(pos);
+    }
+
+    msg.serviceID =
+        (static_cast<uint32_t>(data[36]) << 24) |
+        (static_cast<uint32_t>(data[37]) << 16) |
+        (static_cast<uint32_t>(data[38]) << 8)  |
+        static_cast<uint32_t>(data[39]);
+
+    msg.type = data[40];
+    msg.methodID = data[41];
+
+    msg.payload.assign(
+        data.begin() + HEADER_SIZE,
+        data.end());
 
     return msg;
 }
