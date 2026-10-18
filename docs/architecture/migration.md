@@ -1,5 +1,9 @@
 # Sắp xếp repository theo layer
 
+Tài liệu này ghi lại đợt di chuyển thư mục ban đầu. Sau đó transport cũ và hai
+wrapper `IClientService`/`IServerSocket` đã được thay thế; xem
+[transport.md](transport.md) cho trạng thái hiện tại và phạm vi tích hợp còn lại.
+
 ## Di chuyển
 
 | Đường dẫn cũ | Đường dẫn mới |

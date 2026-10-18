@@ -1,17 +1,21 @@
 CXX ?= g++
-CPPFLAGS += -Iframework/runtime/include
+CPPFLAGS += -Iframework/runtime/include -DASIO_STANDALONE
 CXXFLAGS ?= -std=c++17 -Wall -Wextra -O0
 LDLIBS += -pthread
 ASIO_INCLUDE ?= /usr/include
+TRANSPORT_CPPFLAGS := -Iframework/transport/include -Iframework/protocol/include -I$(ASIO_INCLUDE)
+TRANSPORT_SRCS := $(wildcard framework/transport/src/Tcp*.cpp)
+TRANSPORT_HEADERS := $(wildcard framework/transport/include/Tcp*.h) framework/protocol/include/FrameCodec.h
 
 RUNTIME_SRCS := $(wildcard framework/runtime/src/*.cpp)
 RUNTIME_HEADERS := $(wildcard framework/runtime/include/*.h)
 BUILD_DIR := build
 
-.PHONY: all runtime driver test clean
-all: runtime driver
+.PHONY: all runtime driver transport test clean
+all: runtime driver transport
 runtime: $(BUILD_DIR)/looper_demo $(BUILD_DIR)/looper_v1_test
 driver: $(BUILD_DIR)/driver_demo
+transport: $(BUILD_DIR)/transport_test
 
 $(BUILD_DIR):
 	mkdir -p $@
@@ -25,9 +29,13 @@ $(BUILD_DIR)/looper_v1_test: $(RUNTIME_SRCS) tests/runtime/looper_v1_test.cpp $(
 $(BUILD_DIR)/driver_demo: driver/src/Driver.cpp driver/include/Driver.h examples/driver_demo/main.cpp Makefile | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) -Idriver/include -I$(ASIO_INCLUDE) $(CXXFLAGS) driver/src/Driver.cpp examples/driver_demo/main.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-test: runtime
+$(BUILD_DIR)/transport_test: $(TRANSPORT_SRCS) $(TRANSPORT_HEADERS) tests/transport/transport_test.cpp Makefile | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(TRANSPORT_CPPFLAGS) $(CXXFLAGS) $(TRANSPORT_SRCS) tests/transport/transport_test.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+test: runtime transport
 	timeout 10 ./$(BUILD_DIR)/looper_v1_test
 	timeout 10 ./$(BUILD_DIR)/looper_demo
+	timeout 30 ./$(BUILD_DIR)/transport_test
 
 clean:
 	rm -rf $(BUILD_DIR)
