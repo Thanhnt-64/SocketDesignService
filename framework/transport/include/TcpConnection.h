@@ -17,7 +17,7 @@ struct TransportLimits {
 };
 
 class TcpConnection : public std::enable_shared_from_this<TcpConnection> {
-public:
+  public:
     using Ptr = std::shared_ptr<TcpConnection>;
     using Error = std::error_code;
     using Completion = std::function<void(Error)>;
@@ -36,7 +36,7 @@ public:
     void asyncSend(Bytes frame, Completion = {});
     void close(); // Idempotent; onClosed fires once, including local close.
 
-private:
+  private:
     enum class State { Idle, Connecting, Ready, Running, Closed };
     struct Write {
         std::shared_ptr<const Bytes> frame;

@@ -11,5 +11,6 @@ struct Message {
 
     Message() = default;
     Message(int what, std::string payload, Handler* target = nullptr)
-        : what(what), payload(std::move(payload)), target(target) {}
+        : what(what), payload(std::move(payload)), target(target) {
+    }
 };

@@ -8,24 +8,36 @@ void put(Bytes& bytes, std::uint64_t value, unsigned width) {
 }
 std::uint64_t get(const Bytes& bytes, std::size_t offset, unsigned width) {
     std::uint64_t value = 0;
-    for (unsigned n = 0; n < width; ++n) value = (value << 8) | bytes[offset + n];
+    for (unsigned n = 0; n < width; ++n)
+        value = (value << 8) | bytes[offset + n];
     return value;
 }
 void validate(const ProtocolMessage& message) {
     switch (message.type) {
-    case MessageType::Request: case MessageType::Response: case MessageType::Error:
-        if (!message.request) throw std::invalid_argument("correlated message needs request ID");
+    case MessageType::Request:
+    case MessageType::Response:
+    case MessageType::Error:
+        if (!message.request)
+            throw std::invalid_argument("correlated message needs request ID");
         break;
     case MessageType::Event:
-        if (message.request) throw std::invalid_argument("event request ID must be zero");
+        if (message.request)
+            throw std::invalid_argument("event request ID must be zero");
         break;
-    default: throw std::invalid_argument("unknown message type");
+    default:
+        throw std::invalid_argument("unknown message type");
     }
     switch (message.status) {
-    case Status::Ok: case Status::NotFound: case Status::AlreadyExists:
-    case Status::InvalidRequest: case Status::Unavailable: case Status::InternalError:
-    case Status::PermissionDenied: break;
-    default: throw std::invalid_argument("unknown status");
+    case Status::Ok:
+    case Status::NotFound:
+    case Status::AlreadyExists:
+    case Status::InvalidRequest:
+    case Status::Unavailable:
+    case Status::InternalError:
+    case Status::PermissionDenied:
+        break;
+    default:
+        throw std::invalid_argument("unknown status");
     }
     if (message.type == MessageType::Error && message.status == Status::Ok)
         throw std::invalid_argument("Error message needs a non-OK status");
@@ -40,7 +52,8 @@ Bytes MessageProtocol::encode(const ProtocolMessage& message) {
         throw std::invalid_argument("payload exceeds protocol limit");
     Bytes bytes;
     bytes.reserve(FrameCodec::headerSize + message.payload.size());
-    bytes.insert(bytes.end(), {0xff, 0xfe, FrameCodec::version, static_cast<std::uint8_t>(message.type)});
+    bytes.insert(bytes.end(),
+                 {0xff, 0xfe, FrameCodec::version, static_cast<std::uint8_t>(message.type)});
     put(bytes, message.payload.size(), 4);
     put(bytes, message.source, 8);
     put(bytes, message.destination, 8);

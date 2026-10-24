@@ -11,8 +11,13 @@ inline constexpr ServiceId driverService = 0;
 
 enum class MessageType : std::uint8_t { Request = 1, Response = 2, Event = 3, Error = 4 };
 enum class Status : std::uint32_t {
-    Ok = 0, NotFound = 1, AlreadyExists = 2, InvalidRequest = 3,
-    Unavailable = 4, InternalError = 5, PermissionDenied = 6
+    Ok = 0,
+    NotFound = 1,
+    AlreadyExists = 2,
+    InvalidRequest = 3,
+    Unavailable = 4,
+    InternalError = 5,
+    PermissionDenied = 6
 };
 
 // Routing identities are assigned/verified by Driver, not trusted from the wire.

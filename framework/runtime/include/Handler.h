@@ -6,7 +6,7 @@
 #include <string>
 
 class Handler {
-public:
+  public:
     explicit Handler(Looper& looper);
     virtual ~Handler() = default;
 
@@ -18,9 +18,11 @@ public:
 
     virtual void handleMessage(const Message& msg) = 0;
 
-protected:
-    Looper& looper() { return looper_; }
+  protected:
+    Looper& looper() {
+        return looper_;
+    }
 
-private:
+  private:
     Looper& looper_;
 };

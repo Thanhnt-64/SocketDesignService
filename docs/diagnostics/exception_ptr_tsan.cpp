@@ -6,7 +6,8 @@
 
 struct Error : std::runtime_error {
     int code = 7;
-    Error() : std::runtime_error("error") {}
+    Error() : std::runtime_error("error") {
+    }
 };
 
 int main() {
@@ -16,8 +17,12 @@ int main() {
         std::thread worker([promise = std::move(promise)]() mutable {
             promise.set_exception(std::make_exception_ptr(Error{}));
         });
-        try { future.get(); }
-        catch (const Error& error) { if (error.code != 7) return 1; }
+        try {
+            future.get();
+        } catch (const Error& error) {
+            if (error.code != 7)
+                return 1;
+        }
         worker.join();
     }
 }

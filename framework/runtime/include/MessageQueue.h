@@ -8,12 +8,12 @@
 #include <queue>
 
 class MessageQueue {
-public:
+  public:
     void enqueue(Message msg);
     std::optional<Message> next();
     void quit();
 
-private:
+  private:
     std::queue<Message> queue_;
     std::mutex mtx_;
     std::condition_variable cv_;

@@ -1,6 +1,7 @@
 #include "Handler.h"
 
-Handler::Handler(Looper& looper) : looper_(looper) {}
+Handler::Handler(Looper& looper) : looper_(looper) {
+}
 
 void Handler::sendMessage(int what, std::string payload) {
     sendMessage(Message{what, std::move(payload), this});

@@ -19,7 +19,7 @@ struct Limits {
 };
 
 class Endpoint : public std::enable_shared_from_this<Endpoint> {
-public:
+  public:
     using Ptr = std::shared_ptr<Endpoint>;
     // Start unassigned (0); first call must Register with Driver. Its validated
     // response binds the session identity; the application cannot choose its own ID.
@@ -28,9 +28,14 @@ public:
     std::future<Result<void>> connect(asio::ip::tcp::endpoint driver);
     std::future<Result<void>> bind(ServiceId, std::shared_ptr<Stub>);
     std::future<Result<void>> unbind(ServiceId);
-    std::future<Result<Bytes>> asyncCall(ServiceAddress, OperationId, Bytes,
-                                 std::chrono::milliseconds timeout = std::chrono::seconds(5));
-    Bytes call(ServiceAddress, OperationId, Bytes,
+    std::future<Result<Bytes>>
+    asyncCall(ServiceAddress,
+              OperationId,
+              Bytes,
+              std::chrono::milliseconds timeout = std::chrono::seconds(5));
+    Bytes call(ServiceAddress,
+               OperationId,
+               Bytes,
                std::chrono::milliseconds timeout = std::chrono::seconds(5));
     using EventHandler = std::function<void(const ProtocolMessage&)>;
     std::future<Result<void>> setEventHandler(asio::any_io_executor, EventHandler);
@@ -38,9 +43,11 @@ public:
     // Written to Driver connection, not an acknowledgment from the subscriber.
     std::future<Result<void>> notify(ServiceAddress, OperationId, Bytes);
     void close();
-    EndpointId identity() const noexcept { return identity_.load(); }
+    EndpointId identity() const noexcept {
+        return identity_.load();
+    }
 
-private:
+  private:
     enum class State { Idle, Connecting, Running, Closed };
     struct Pending {
         ServiceAddress expected;
@@ -80,7 +87,8 @@ private:
     std::atomic<bool> inputOverloaded_{false};
     struct EventSlot {
         EventSlot(asio::any_io_executor executor, EventHandler callback)
-            : executor(asio::make_strand(executor)), callback(std::move(callback)) {}
+            : executor(asio::make_strand(executor)), callback(std::move(callback)) {
+        }
         asio::strand<asio::any_io_executor> executor;
         EventHandler callback;
         std::atomic<bool> active{true};

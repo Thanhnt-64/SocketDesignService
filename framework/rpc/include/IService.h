@@ -13,7 +13,7 @@ struct Reply {
 
 // Generic wire-level dispatch contract. Typed business interfaces stay outside framework.
 class IService {
-public:
+  public:
     virtual ~IService() = default;
     virtual Reply invoke(OperationId, const Bytes&, const Context&) = 0;
 };

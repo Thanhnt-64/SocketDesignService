@@ -6,7 +6,7 @@
 #include <thread>
 
 class TestHandler : public Handler {
-public:
+  public:
     using Handler::Handler;
 
     int lastWhat = -1;

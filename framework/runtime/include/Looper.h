@@ -5,12 +5,12 @@
 #include <atomic>
 
 class Looper {
-public:
+  public:
     void loop();
     void quit();
     MessageQueue& getQueue();
 
-private:
+  private:
     MessageQueue queue_;
     std::atomic<bool> running_{false};
 };

@@ -11,14 +11,12 @@ constexpr int kWhatPing = 1;
 constexpr int kWhatQuit = 99;
 
 void log(const char* tag, const Message& msg) {
-    std::cout << tag
-              << " thread=" << std::this_thread::get_id()
-              << " what=" << msg.what
+    std::cout << tag << " thread=" << std::this_thread::get_id() << " what=" << msg.what
               << " payload=\"" << msg.payload << "\"\n";
 }
 
 class ServiceHandler : public Handler {
-public:
+  public:
     using Handler::Handler;
 
     void handleMessage(const Message& msg) override {
@@ -30,7 +28,7 @@ public:
 };
 
 class LogHandler : public Handler {
-public:
+  public:
     using Handler::Handler;
 
     void handleMessage(const Message& msg) override {
@@ -38,7 +36,7 @@ public:
     }
 };
 
-}  // namespace
+} // namespace
 
 int main() {
     std::cout << "[main]           thread=" << std::this_thread::get_id() << "\n";
@@ -48,8 +46,7 @@ int main() {
     LogHandler logger(looper);
 
     std::thread looperThread([&looper] {
-        std::cout << "[Looper]         thread=" << std::this_thread::get_id()
-                  << " loop() start\n";
+        std::cout << "[Looper]         thread=" << std::this_thread::get_id() << " loop() start\n";
         looper.loop();
         std::cout << "[Looper]         loop() exit\n";
     });
