@@ -5,6 +5,8 @@ namespace ipc::rpc {
 struct Context {
     EndpointId caller;
     RequestId request;
+    EndpointId callee = 0;
+    ServiceId service = 0;
 };
 struct Reply {
     Status status = Status::Ok;

@@ -1,9 +1,14 @@
 #include "ServiceB.h"
+#include "Log.h"
 #include "Process.h"
 #include <csignal>
 #include <iostream>
 int main(int argc, char** argv) {
     try {
+        ipc::log::Config logConfig;
+        logConfig.service = "service_b";
+        ipc::log::Logger::instance().configure(logConfig);
+        IPC_LOG_INFO("app", "Main", "Process started");
         const auto raw = argc > 1 ? std::stoul(argv[1]) : 9000;
         if (raw > 65535)
             throw std::invalid_argument("invalid port");
@@ -43,6 +48,7 @@ int main(int argc, char** argv) {
         process.stop();
         return 0;
     } catch (const std::exception& error) {
+        IPC_LOG_ERROR("app", "Main", error.what());
         std::cerr << "service_b: " << error.what() << '\n';
         return 1;
     }

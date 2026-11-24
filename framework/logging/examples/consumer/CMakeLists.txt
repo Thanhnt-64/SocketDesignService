@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(LogConsumer LANGUAGES CXX)
+find_package(IpcLog 1 CONFIG REQUIRED)
+add_executable(log_consumer main.cpp)
+target_link_libraries(log_consumer PRIVATE IpcLog::Logging)

@@ -1,4 +1,5 @@
 #include "Driver.h"
+#include "MessageLog.h"
 
 namespace ipc {
 Driver::Driver(asio::io_context& io, DriverLimits limits)
@@ -49,6 +50,7 @@ void Driver::start() {
         if (self->started_ || self->stopping_)
             return;
         self->started_ = true;
+        IPC_LOG_INFO("driver", "Driver", "Router started port=" << self->localEndpoint().port());
         self->listener_->start();
         self->sweep();
     });
@@ -57,6 +59,7 @@ std::future<void> Driver::stop() {
     auto done = std::make_shared<std::promise<void>>();
     auto future = done->get_future();
     asio::post(strand_, [self = shared_from_this(), done] {
+        IPC_LOG_INFO("driver", "Driver", "Stopping router sessions=" << self->sessions_.size());
         self->stopping_ = true;
         self->listener_->stop();
         self->timer_.cancel();
@@ -73,6 +76,7 @@ void Driver::accept(TcpConnection::Ptr c) {
         return;
     }
     const auto id = next_++;
+    IPC_LOG_INFO("driver", "Driver", "Session accepted endpoint=" << id);
     auto timer = std::make_shared<asio::steady_timer>(strand_, limits_.handshakeTimeout);
     sessions_.emplace(id, Session{c, timer, false, {}});
     identities_[c.get()] = id;
@@ -119,6 +123,8 @@ void Driver::receive(TcpConnection::Ptr c, Bytes bytes) {
         return;
     }
     m.source = source; // Source always comes from the accepted socket, never client input.
+    IPC_LOG_DEBUG_CTX(
+        "driver", "Driver", logTrace(m), "Received type=" << static_cast<int>(m.type));
     auto& session = sessions_.at(source);
     if (!session.registered &&
         !(m.type == MessageType::Request && !m.destination && !m.service &&
@@ -200,6 +206,11 @@ void Driver::control(EndpointId source, ProtocolMessage m) {
                 error(m, Status::Unavailable);
                 return;
             }
+            IPC_LOG_INFO_CTX("registry",
+                             "Driver",
+                             logTrace(m),
+                             "Register name=" << registration.name
+                                              << " interface=" << registration.service);
             registry_.emplace(registration.name, ServiceAddress{source, registration.service});
             session.services.emplace(registration.service, std::move(registration.name));
             session.registered = true;
@@ -213,6 +224,11 @@ void Driver::control(EndpointId source, ProtocolMessage m) {
                 error(m, Status::NotFound);
                 return;
             }
+            IPC_LOG_DEBUG_CTX("registry",
+                              "Driver",
+                              logTrace(m),
+                              "Resolve provider=" << found->second.endpoint
+                                                  << " interface=" << found->second.service);
             reply = ControlCodec::encodeAddress(found->second);
             break;
         }
@@ -223,6 +239,8 @@ void Driver::control(EndpointId source, ProtocolMessage m) {
                 error(m, Status::PermissionDenied);
                 return;
             }
+            IPC_LOG_INFO_CTX(
+                "registry", "Driver", logTrace(m), "Unregister name=" << found->second);
             registry_.erase(found->second);
             session.services.erase(found);
             std::vector<ProtocolMessage> failed;
@@ -252,6 +270,10 @@ void Driver::control(EndpointId source, ProtocolMessage m) {
     }
 }
 void Driver::error(const ProtocolMessage& request, Status status) {
+    IPC_LOG_WARN_CTX("driver",
+                     "Driver",
+                     logTrace(request),
+                     "Request rejected status=" << static_cast<int>(status));
     auto reply = request;
     reply.type = MessageType::Error;
     reply.destination = request.source;
@@ -261,6 +283,11 @@ void Driver::error(const ProtocolMessage& request, Status status) {
     send(reply.destination, std::move(reply));
 }
 void Driver::send(EndpointId id, ProtocolMessage message) {
+    IPC_LOG_DEBUG_CTX("driver",
+                      "Driver",
+                      logTrace(message),
+                      "Forward type=" << static_cast<int>(message.type)
+                                      << " bytes=" << message.payload.size());
     auto found = sessions_.find(id);
     if (found == sessions_.end())
         return;
@@ -275,6 +302,9 @@ void Driver::drop(EndpointId id) {
     auto found = sessions_.find(id);
     if (found == sessions_.end())
         return;
+    IPC_LOG_INFO("driver",
+                 "Driver",
+                 "Session closed endpoint=" << id << " services=" << found->second.services.size());
     const bool notify = found->second.registered && !stopping_;
     for (const auto& service : found->second.services)
         registry_.erase(service.second);

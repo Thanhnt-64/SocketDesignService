@@ -3,3 +3,6 @@
 /build-asan/
 /build-tsan/
 /asio
+
+/logs/
+**/__pycache__/

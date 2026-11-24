@@ -1,4 +1,5 @@
 #include "MessageProtocol.h"
+#include "MessageLog.h"
 
 namespace ipc {
 namespace {
@@ -47,6 +48,11 @@ void validate(const ProtocolMessage& message) {
 } // namespace
 
 Bytes MessageProtocol::encode(const ProtocolMessage& message) {
+    IPC_LOG_DEBUG_CTX("protocol",
+                      "MessageProtocol",
+                      logTrace(message),
+                      "Encode type=" << static_cast<int>(message.type)
+                                     << " payload_bytes=" << message.payload.size());
     validate(message);
     if (message.payload.size() > FrameCodec::maxWireSize - FrameCodec::headerSize)
         throw std::invalid_argument("payload exceeds protocol limit");
@@ -66,8 +72,10 @@ Bytes MessageProtocol::encode(const ProtocolMessage& message) {
 }
 
 ProtocolMessage MessageProtocol::decode(const Bytes& bytes) {
-    if (FrameCodec::frameSize(bytes) != bytes.size())
+    if (FrameCodec::frameSize(bytes) != bytes.size()) {
+        IPC_LOG_WARN("protocol", "MessageProtocol", "Frame length mismatch bytes=" << bytes.size());
         throw std::invalid_argument("frame length mismatch");
+    }
     ProtocolMessage message;
     message.type = static_cast<MessageType>(bytes[3]);
     message.source = get(bytes, 8, 8);
@@ -77,6 +85,11 @@ ProtocolMessage MessageProtocol::decode(const Bytes& bytes) {
     message.request = get(bytes, 32, 8);
     message.status = static_cast<Status>(get(bytes, 40, 4));
     validate(message);
+    IPC_LOG_DEBUG_CTX("protocol",
+                      "MessageProtocol",
+                      logTrace(message),
+                      "Decode type=" << static_cast<int>(message.type)
+                                     << " bytes=" << bytes.size());
     message.payload.assign(bytes.begin() + FrameCodec::headerSize, bytes.end());
     return message;
 }

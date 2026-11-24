@@ -1,4 +1,5 @@
 #include "TcpListener.h"
+#include "Log.h"
 
 namespace ipc {
 using tcp = asio::ip::tcp;
@@ -36,6 +37,7 @@ void TcpListener::start() {
     asio::post(strand_, [self = shared_from_this()] {
         if (self->started_ || self->stopped_)
             return;
+        IPC_LOG_INFO("transport", "TcpListener", "Listening port=" << self->endpoint_.port());
         self->started_ = true;
         self->acceptNext();
     });
@@ -48,6 +50,7 @@ void TcpListener::acceptNext() {
                 return;
             if (ec) {
                 // Stop on error rather than spin on persistent resource exhaustion.
+                IPC_LOG_WARN("transport", "TcpListener", "Accept failed: " << ec.message());
                 self->stopped_ = true;
                 TcpConnection::Error ignored;
                 self->acceptor_.close(ignored);
@@ -68,6 +71,7 @@ void TcpListener::stop() {
             return;
         self->stopped_ = true;
         TcpConnection::Error ignored;
+        IPC_LOG_INFO("transport", "TcpListener", "Listener stopped");
         self->acceptor_.cancel(ignored);
         self->acceptor_.close(ignored);
     });

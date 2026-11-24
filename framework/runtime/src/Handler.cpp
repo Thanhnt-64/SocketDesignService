@@ -1,4 +1,5 @@
 #include "Handler.h"
+#include "Log.h"
 
 Handler::Handler(Looper& looper) : looper_(looper) {
 }
@@ -8,6 +9,8 @@ void Handler::sendMessage(int what, std::string payload) {
 }
 
 void Handler::sendMessage(Message msg) {
+    IPC_LOG_TRACE(
+        "runtime", "Handler", "Enqueue what=" << msg.what << " bytes=" << msg.payload.size());
     if (msg.target == nullptr) {
         msg.target = this;
     }

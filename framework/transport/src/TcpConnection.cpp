@@ -1,4 +1,5 @@
 #include "TcpConnection.h"
+#include "Log.h"
 #include <utility>
 
 namespace ipc {
@@ -34,6 +35,10 @@ void TcpConnection::asyncConnect(tcp::endpoint endpoint, Completion done) {
                 done(asio::error::already_started);
             return;
         }
+        IPC_LOG_INFO("transport",
+                     "TcpConnection",
+                     "Connecting address=" << endpoint.address().to_string()
+                                           << " port=" << endpoint.port());
         self->state_ = State::Connecting;
         self->connectDone_ = std::move(done);
         self->connectTimer_.expires_after(self->limits_.connectTimeout);
@@ -49,6 +54,8 @@ void TcpConnection::asyncConnect(tcp::endpoint endpoint, Completion done) {
                                             return;
                                         }
                                         self->connectTimer_.cancel();
+                                        IPC_LOG_INFO(
+                                            "transport", "TcpConnection", "Connection established");
                                         self->state_ = State::Running;
                                         self->finishConnect({});
                                         self->readHeader();
@@ -106,6 +113,8 @@ void TcpConnection::readBody(std::size_t size) {
                 self->fail(ec);
                 return;
             }
+            IPC_LOG_DEBUG(
+                "transport", "TcpConnection", "Frame received bytes=" << self->incoming_.size());
             auto frame = std::move(self->incoming_);
             if (self->callbacks_.onFrame)
                 self->callbacks_.onFrame(self, std::move(frame));
@@ -114,6 +123,7 @@ void TcpConnection::readBody(std::size_t size) {
 }
 
 void TcpConnection::asyncSend(Bytes frame, Completion done) {
+    IPC_LOG_DEBUG("transport", "TcpConnection", "Queue frame bytes=" << frame.size());
     Error rejected;
     try {
         if (FrameCodec::frameSize(frame) != frame.size())
@@ -187,6 +197,9 @@ void TcpConnection::finishConnect(Error ec) {
 void TcpConnection::fail(Error ec) {
     if (state_ == State::Closed)
         return;
+    IPC_LOG_INFO("transport",
+                 "TcpConnection",
+                 "Connection closed code=" << ec.value() << " reason=" << ec.message());
     state_ = State::Closed;
     connectTimer_.cancel();
     Error ignored;

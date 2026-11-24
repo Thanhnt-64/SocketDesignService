@@ -112,3 +112,28 @@ Full suite gồm unit/component và test ba process đã pass với ASan/UBSan v
 trong cloud environment. Không thêm suppression. GCC vẫn cảnh báo compile-time
 về atomic_thread_fence của Asio khi build TSan; runtime không báo race trong suite.
 Kết quả này không phải chứng minh không còn mọi race/bug có thể xảy ra.
+
+## Logging & Trace Studio
+
+Logger có thể build/install độc lập và dùng lại qua CMake target `IpcLog::Logging`:
+[Hướng dẫn thư viện IpcLog](framework/logging/README.md).
+
+Mỗi process tự ghi JSONL vào `logs/` (rotate theo dung lượng). Bật DEBUG để xem
+protocol/routing/RPC; file không có ANSI hoặc dấu phân cách trang trí.
+
+```sh
+IPC_LOG_LEVEL=DEBUG ./build/driver 9000
+# Chạy service_b và service_a ở terminal khác với cùng IPC_LOG_LEVEL.
+python3 tools/logview.py serve logs --port 8765
+```
+
+Trace Studio: filter nhiều service/module, màu module tùy chỉnh, search, level/time,
+caller + request tracing, live follow, local file import và filtered export.
+Tool chỉ cần Python/browser, không cần npm install. Có CLI khi cần lọc nhanh:
+
+```sh
+python3 tools/logview.py show logs --service service_b --module subscription --follow
+```
+
+Hướng dẫn/API, giới hạn window/rotation và ảnh giao diện:
+[File logging & Trace Studio](docs/architecture/logging.md).

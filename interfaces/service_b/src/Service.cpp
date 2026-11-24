@@ -1,4 +1,5 @@
 #include "Service.h"
+#include "Log.h"
 namespace demo {
 ipc::Bytes Codec::integer(std::int32_t value) {
     auto n = static_cast<std::uint32_t>(value);
@@ -58,6 +59,13 @@ std::int32_t Proxy::callPeer(std::int32_t value) {
 ipc::rpc::Reply Stub::invoke(ipc::OperationId operation,
                              const ipc::Bytes& payload,
                              const ipc::rpc::Context& context) {
+    const ipc::log::Trace trace{context.caller,
+                                context.request,
+                                context.caller,
+                                context.callee,
+                                context.service,
+                                operation};
+    IPC_LOG_DEBUG_CTX("interface", "Stub", trace, "Invoke operation=" << operation);
     switch (static_cast<Operation>(operation)) {
     case Operation::Add:
         if (payload.size() != 8)

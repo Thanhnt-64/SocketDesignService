@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Three real processes, real Driver V1, no test router or direct service links."""
 import pathlib
+import json
+import os
 import queue
 import signal
 import subprocess
@@ -10,9 +12,11 @@ import time
 
 build = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'build').resolve()
 children = []
+log_dir = build / "integration-logs"
 
 def start(name, *args):
-    p = subprocess.Popen([str(build / name), *map(str, args)], stdout=subprocess.PIPE,
+    env = {**os.environ, 'IPC_LOG_DIR': str(log_dir), 'IPC_LOG_LEVEL': 'DEBUG', 'IPC_LOG_CONSOLE': '0'}
+    p = subprocess.Popen([str(build / name), *map(str, args)], env=env, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     p.lines, p.events = [], queue.Queue()
     def read():
@@ -82,6 +86,31 @@ try:
     for p in children:
         p.reader.join(timeout=2)
         assert not any('WARNING: ThreadSanitizer' in line or 'ERROR: AddressSanitizer' in line or 'runtime error:' in line for line in p.lines), p.lines
+    records=[]
+    for child in children:
+        files=list(log_dir.glob(f'*-{child.pid}-*.jsonl*'))
+        assert files, f'missing file logs for PID {child.pid}'
+        for path in files:
+            for raw in path.read_bytes().splitlines(keepends=True):
+                if not raw.endswith(b'\n') and child.returncode == -signal.SIGKILL:
+                    continue  # A killed writer may leave a partial last line.
+                record=json.loads(raw)
+                assert record['pid']==child.pid and record['class'] and record['function'] and record['line']>0
+                assert record['timestamp'].endswith('Z') and record['tid']
+                records.append(record)
+    modules={record['module'] for record in records}
+    expected={'app','driver','registry','protocol','transport','rpc','interface','runtime','service','subscription'}
+    assert expected<=modules, expected-modules
+    correlations={}
+    for record in records:
+        if record.get('request','0')!='0' and record.get('caller','0')!='0':
+            key=(record['caller'],record['request'])
+            correlations.setdefault(key,set()).add(record['service'])
+    assert any({'driver','service_a','service_b'}<=services for services in correlations.values())
+    stubs=[record for record in records if record['module']=='rpc' and record['class']=='Stub' and 'caller' in record]
+    assert stubs and all(record['destination']!='0' and record['service_id']!='0' for record in stubs)
+    print(f'PASS file logging: {len(records)} valid JSONL records, all layers and cross-process caller/request correlation')
+
 finally:
     for p in reversed(children):
         if p.poll() is None:

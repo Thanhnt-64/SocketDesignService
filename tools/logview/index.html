@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trace Studio · IPC logs</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%239de8c5'/%3E%3Cpath d='M8 23h6l4-12 6 20 4-12h5' fill='none' stroke='%230b111b' stroke-width='3'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">⌁</span>
+        <div>
+          <h1>Trace Studio<span class="edition">IPC / LOCAL</span></h1>
+          <p>Follow the message. Find the cause.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="connection" class="connection"><i></i> Connecting</span
+        ><button id="import-btn" class="button">↥ Open files</button
+        ><button id="export-btn" class="button primary">
+          ↓ Export filtered
+        </button>
+      </div>
+      <input
+        id="file-input"
+        type="file"
+        multiple
+        accept=".jsonl,.log,.ndjson,.txt"
+        hidden
+      />
+    </header>
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="side-top">
+          <span class="overline">SOURCES</span
+          ><button id="reset" class="text-button">Reset filters</button>
+        </div>
+        <div class="source-card">
+          <span class="source-icon">▤</span>
+          <div>
+            <strong id="source-title">Local log directory</strong
+            ><small id="root" title="">Waiting for logs…</small>
+          </div>
+        </div>
+        <div class="section-heading">
+          <h2>Services</h2>
+          <span id="service-count" class="subcount">0</span>
+        </div>
+        <div id="services" class="facets" aria-label="Filter services"></div>
+        <div class="section-heading module-heading">
+          <h2>Modules</h2>
+          <span id="module-count" class="subcount">0</span>
+        </div>
+        <p class="hint">Mix modules. Click a swatch to change its color.</p>
+        <div id="modules" class="facets" aria-label="Filter modules"></div>
+        <div class="sidebar-bottom">
+          <span class="overline">VIEW OPTIONS</span
+          ><label class="toggle-line"
+            ><input type="checkbox" id="module-tint" checked /> Color rows by
+            module</label
+          ><label class="toggle-line"
+            ><input type="checkbox" id="autoscroll" checked /> Follow newest
+            entries</label
+          ><button class="text-button" id="return-live" hidden>
+            ↶ Return to live files
+          </button>
+          <p>
+            Files stay on your machine.<br />No upload. No external services.
+          </p>
+        </div>
+      </aside>
+      <main>
+        <section class="overview" aria-label="Log statistics">
+          <div>
+            <span class="overline">LOG EXPLORER</span>
+            <h2>
+              Everything in context<span class="period">Live workspace</span>
+            </h2>
+          </div>
+          <div class="metrics">
+            <div><span id="total">0</span><small>INDEXED</small></div>
+            <div><span id="matched">0</span><small>MATCHING</small></div>
+            <div class="warning-metric">
+              <span id="warnings">0</span><small>WARNINGS</small>
+            </div>
+            <div class="error-metric">
+              <span id="errors">0</span><small>ERRORS</small>
+            </div>
+          </div>
+        </section>
+        <section class="controls">
+          <div class="search-row">
+            <div class="search-box">
+              <span>⌕</span
+              ><input
+                type="search"
+                id="search"
+                placeholder="Search messages, functions, IDs…"
+                aria-label="Search logs"
+              /><kbd>/</kbd>
+            </div>
+            <button id="advanced-btn" class="button" aria-expanded="false">
+              ☷ More filters</button
+            ><button id="live-btn" class="button live on" aria-pressed="true">
+              <i></i><span>Live</span>
+            </button>
+          </div>
+          <div class="filter-row">
+            <div class="levels" id="levels" aria-label="Filter severity"></div>
+            <div class="filter-right">
+              <span id="active-filters">All services · All modules</span
+              ><select id="limit" aria-label="Visible record limit">
+                <option value="500">Latest 500</option>
+                <option value="2000">Latest 2,000</option>
+                <option value="5000">Latest 5,000</option>
+              </select>
+            </div>
+          </div>
+          <div id="advanced" class="advanced" hidden>
+            <label
+              >Caller endpoint<input
+                id="caller"
+                placeholder="e.g. 2"
+                inputmode="numeric" /></label
+            ><label
+              >Request ID<input
+                id="request"
+                placeholder="e.g. 37"
+                inputmode="numeric" /></label
+            ><label
+              >After (local time)<input
+                id="after"
+                type="datetime-local"
+                step="1" /></label
+            ><label
+              >Before (local time)<input
+                id="before"
+                type="datetime-local"
+                step="1"
+            /></label>
+          </div>
+        </section>
+        <div class="notice" id="notice" hidden></div>
+        <div class="table-bar">
+          <span
+            ><i class="small-dot"></i><strong id="shown">0</strong> entries
+            <span id="file-count">from 0 files</span></span
+          ><span id="update-time">Waiting for first scan</span>
+        </div>
+        <section class="log-area">
+          <div class="table-wrap" id="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="time-col">TIME <small>LOCAL</small></th>
+                  <th>LEVEL</th>
+                  <th>SERVICE / MODULE</th>
+                  <th>LOCATION</th>
+                  <th class="message-col">MESSAGE</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+            <div id="empty" class="empty">
+              <div>⌕</div>
+              <h3>No entries yet</h3>
+              <p>Start Driver or a service, or open your JSONL files.</p>
+              <code>IPC_LOG_LEVEL=DEBUG ./build/driver 9000</code>
+            </div>
+          </div>
+          <aside class="inspector" id="inspector" hidden>
+            <div class="inspector-heading">
+              <span class="overline">ENTRY DETAILS</span
+              ><button
+                id="close-detail"
+                class="icon-button"
+                aria-label="Close details"
+              >
+                ×
+              </button>
+            </div>
+            <h3 id="detail-title"></h3>
+            <div id="detail-fields"></div>
+            <button id="trace-btn" class="button">
+              ⌕ Filter caller + request
+            </button>
+            <div class="raw-heading">
+              <span class="overline">RAW JSON</span
+              ><button id="copy-btn" class="text-button">Copy</button>
+            </div>
+            <pre id="raw"></pre>
+          </aside>
+        </section>
+        <footer>
+          <span id="footer-status">Ready</span
+          ><span
+            >JSONL <b>·</b> Millisecond timestamps <b>·</b> Color = module
+            <b>·</b> <kbd>Esc</kbd> close details</span
+          >
+        </footer>
+      </main>
+    </div>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
