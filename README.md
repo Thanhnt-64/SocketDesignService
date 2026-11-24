@@ -115,6 +115,19 @@ Kết quả này không phải chứng minh không còn mọi race/bug có thể
 
 ## Logging & Trace Studio
 
+Khởi động nhanh sau khi build:
+
+```sh
+make demo       # Chạy Driver + A/B + tool; Ctrl+C dừng cả nhóm
+make logview    # Chỉ mở tool để đọc log có sẵn
+```
+
+Mở http://localhost:8765. `make demo` dùng chung thư mục log tuyệt đối cho cả
+ba process, mặc định DEBUG, giữ A chạy để quan sát event. Driver tự chọn port
+IPC trống. Có thể đổi thư mục/port tool: `make demo LOG_DIR=logs LOGVIEW_PORT=8766`.
+Hai lệnh trên không tự build; nếu thiếu binary, build `make driver services`
+với `ASIO_INCLUDE` trỏ tới thư mục thật chứa `asio.hpp`.
+
 Logger có thể build/install độc lập và dùng lại qua CMake target `IpcLog::Logging`:
 [Hướng dẫn thư viện IpcLog](framework/logging/README.md).
 

@@ -2,6 +2,9 @@ CXX ?= g++
 AR ?= ar
 ASIO_INCLUDE ?= /usr/include
 BUILD_DIR ?= build
+LOG_DIR ?= logs
+LOGVIEW_PORT ?= 8765
+PYTHON ?= python3
 CPPFLAGS += -DASIO_STANDALONE -Iframework/logging/include -I$(ASIO_INCLUDE) -Iframework/protocol/include -Iframework/transport/include -Iframework/rpc/include -Iframework/runtime/include -Idriver/include -Iinterfaces/service_b/include -Iservices/service_b/include -Iexamples/support
 CXXFLAGS ?= -std=c++17 -Wall -Wextra -O0 -g
 LDLIBS += -pthread
@@ -18,7 +21,11 @@ obj = $(patsubst %.cpp,$(BUILD_DIR)/obj/%.o,$(1))
 CORE := $(BUILD_DIR)/librpc.a $(BUILD_DIR)/libtransport.a $(BUILD_DIR)/libprotocol.a
 ALL_LIBS := $(BUILD_DIR)/libdemo.a $(BUILD_DIR)/libdriver.a $(CORE) $(BUILD_DIR)/libruntime.a $(LOGGING_LIB)
 PROGRAMS := driver service_a service_b looper_demo looper_v1_test transport_test protocol_test rpc_test driver_test logging_test
-.PHONY: all libs driver services runtime transport protocol rpc test integration clean
+.PHONY: all libs driver services runtime transport protocol rpc test integration clean logview demo
+logview:
+	$(PYTHON) tools/logview.py serve "$(abspath $(LOG_DIR))" --port $(LOGVIEW_PORT)
+demo:
+	$(PYTHON) tools/demo.py --build-dir "$(abspath $(BUILD_DIR))" --log-dir "$(abspath $(LOG_DIR))" --port $(LOGVIEW_PORT)
 all: libs $(addprefix $(BUILD_DIR)/,$(PROGRAMS))
 libs: $(ALL_LIBS)
 driver: $(BUILD_DIR)/driver
