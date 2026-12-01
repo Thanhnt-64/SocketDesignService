@@ -23,6 +23,12 @@
       <div class="top-actions">
         <span id="connection" class="connection"><i></i> Connecting</span
         ><button id="import-btn" class="button">↥ Open files</button
+        ><button
+          id="clear-btn"
+          class="button"
+          title="Start a fresh view; keep original log files"
+        >
+          Clear logs</button
         ><button id="export-btn" class="button primary">
           ↓ Export filtered
         </button>
@@ -79,9 +85,7 @@
         <section class="overview" aria-label="Log statistics">
           <div>
             <span class="overline">LOG EXPLORER</span>
-            <h2>
-              Everything in context<span class="period">Live workspace</span>
-            </h2>
+            <h2>Log messages<span class="period">Live workspace</span></h2>
           </div>
           <div class="metrics">
             <div><span id="total">0</span><small>INDEXED</small></div>
@@ -158,11 +162,15 @@
             <table>
               <thead>
                 <tr>
-                  <th class="time-col">TIME <small>LOCAL</small></th>
-                  <th>LEVEL</th>
-                  <th>SERVICE / MODULE</th>
-                  <th>LOCATION</th>
-                  <th class="message-col">MESSAGE</th>
+                  <th>#</th>
+                  <th>Time <small>LOCAL</small></th>
+                  <th>Level</th>
+                  <th>Service</th>
+                  <th>Module</th>
+                  <th>Class</th>
+                  <th>Function</th>
+                  <th>Line</th>
+                  <th class="message-col">Message</th>
                 </tr>
               </thead>
               <tbody id="rows"></tbody>
@@ -176,7 +184,7 @@
           </div>
           <aside class="inspector" id="inspector" hidden>
             <div class="inspector-heading">
-              <span class="overline">ENTRY DETAILS</span
+              <span class="overline">DETAILS · SELECTED ENTRY</span
               ><button
                 id="close-detail"
                 class="icon-button"
@@ -190,11 +198,14 @@
             <button id="trace-btn" class="button">
               ⌕ Filter caller + request
             </button>
-            <div class="raw-heading">
-              <span class="overline">RAW JSON</span
-              ><button id="copy-btn" class="text-button">Copy</button>
-            </div>
-            <pre id="raw"></pre>
+            <details class="raw-details">
+              <summary>Raw JSON</summary>
+              <div class="raw-heading">
+                <span class="overline">RAW JSON</span
+                ><button id="copy-btn" class="text-button">Copy</button>
+              </div>
+              <pre id="raw"></pre>
+            </details>
           </aside>
         </section>
         <footer>

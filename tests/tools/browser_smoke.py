@@ -38,6 +38,10 @@ with tempfile.TemporaryDirectory() as directory:
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(f'http://127.0.0.1:{server.server_port}')
             expect(page.locator('#rows tr')).to_have_count(9)
+            expect(page.locator('thead th')).to_have_count(9)
+            expect(page.locator('#rows tr').first.locator('td')).to_have_count(9)
+            assert page.locator('#rows tr').first.bounding_box()['height'] <= 30
+            assert page.locator('#rows tr').nth(2).locator('td').nth(3).inner_text() == 'service_b'
             assert page.locator('#rows img').count()==0 and not page.evaluate('window.injected||false')
             swatches=page.locator('#modules input[type=color]').evaluate_all('(nodes)=>nodes.map(n=>n.value)')
             assert len(set(swatches))==len(swatches),'default module colors must be distinct'
@@ -54,6 +58,10 @@ with tempfile.TemporaryDirectory() as directory:
             page.locator('#rows tr').first.click()
             assert page.locator('#inspector').is_visible()
             assert 'Endpoint.cpp:123' in page.locator('#detail-fields').inner_text()
+            table_box = page.locator('#table-wrap').bounding_box()
+            detail_box = page.locator('#inspector').bounding_box()
+            assert detail_box['y'] >= table_box['y'] + table_box['height'] - 1
+
             with page.expect_download() as download:page.locator('#export-btn').click()
             exported=download.value;exported.save_as(root/'artifacts'/'export.jsonl')
             assert len([json.loads(line) for line in (root/'artifacts'/'export.jsonl').read_text().splitlines()])==3
@@ -91,6 +99,25 @@ with tempfile.TemporaryDirectory() as directory:
             assert '18446744073709551615' in page.locator('#rows').inner_text()
             page.locator('#return-live').click()
             expect(page.locator('#source-title')).to_have_text('Local log directory')
+            expect(page.locator('#rows tr')).to_have_count(11)
+            original = log.read_bytes()
+            page.locator('#clear-btn').click()
+            expect(page.locator('#rows tr')).to_have_count(0)
+            page.locator('#reset').click()
+            expect(page.locator('#rows tr')).to_have_count(0)
+            assert log.read_bytes() == original
+            fresh = row('service_b', 'rpc', 'new test run')
+            fresh['timestamp'] = datetime.now(timezone.utc).isoformat()
+            with log.open('a') as stream:
+                stream.write(json.dumps(fresh)+'\n')
+            expect(page.locator('#rows tr')).to_have_count(1)
+            assert 'new test run' in page.locator('#rows').inner_text()
+            with page.expect_download() as download:
+                page.locator('#export-btn').click()
+            download.value.save_as(root/'artifacts'/'fresh.jsonl')
+            assert len((root/'artifacts'/'fresh.jsonl').read_text().splitlines()) == 1
+            page.reload()
+            expect(page.locator('#rows tr')).to_have_count(12)
             page.set_viewport_size({'width':390,'height':844})
             page.wait_for_timeout(200)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'mobile page overflow'

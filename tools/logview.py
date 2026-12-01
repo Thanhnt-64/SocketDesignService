@@ -74,7 +74,7 @@ def validate_query(query):
     for level in query.get('level', []) + query.get('min_level', []):
         if level not in LEVELS:
             raise ValueError('unknown level')
-    for field in ('after', 'before'):
+    for field in ('after', 'before', 'since'):
         if query.get(field):
             date(query[field][0])
     for field in ('limit', 'cursor'):
@@ -210,6 +210,9 @@ class Index:
         with self.lock:
             self.scan()
             snapshot = list(self.rows)
+            if query.get('since'):
+                boundary = date(query['since'][0]).timestamp()
+                snapshot = [row for row in snapshot if row['_time'] >= boundary]
             selected = [row for row in snapshot if matching(row, query)]
             limit = min(5000, max(1, int(query.get('limit', ['500'])[0])))
             cursor = int(query.get('cursor', ['0'])[0])
@@ -230,7 +233,7 @@ class Index:
             levels = Counter(row['level'] for row in snapshot)
             oldest = snapshot[0]['_id'] if snapshot else self.sequence
             return dict(records=[public(row) for row in records], cursor=next_cursor, has_more=more,
-                        total=len(snapshot), indexed_bytes=self.bytes, matched=len(selected), services=dict(sorted(services.items())),
+                        now=datetime.now(timezone.utc).isoformat(), total=len(snapshot), indexed_bytes=self.bytes, matched=len(selected), services=dict(sorted(services.items())),
                         modules=dict(sorted(modules.items())), levels=dict(levels), files=self.files,
                         invalid=self.invalid, evicted=self.evicted, oversized=self.oversized,
                         skipped_files=self.skipped_files, tail_skipped_bytes=self.tail_skipped, catching_up=self.catching_up,

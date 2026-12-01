@@ -31,6 +31,21 @@ class IndexTests(unittest.TestCase):
         self.index = logview.Index([self.root], tail_bytes=0)
     def tearDown(self):
         self.temp.cleanup()
+    def test_fresh_view_filters_facets_export_and_new_appends(self):
+        self.file.write_text(line(message='old', service='driver'))
+        query = {'since': ['2026-11-24T04:00:00Z']}
+        self.assertEqual(self.index.query(query)['total'], 0)
+        with self.file.open('a') as stream:
+            stream.write(line(message='new', service='service_b', timestamp='2026-11-24T04:00:01Z'))
+        data = self.index.query(query)
+        self.assertEqual(data['total'], 1)
+        self.assertEqual(data['services'], {'service_b': 1})
+        self.assertEqual([r['message'] for r in self.index.query(query, export=True)['records']], ['new'])
+        self.assertEqual(self.index.query({})['total'], 2)
+        self.assertEqual(len(self.file.read_text().splitlines()), 2)
+        with self.assertRaises(ValueError):
+            self.index.query({'since': ['invalid']})
+
     def test_filters_trace_and_unicode(self):
         rows=[record('đăng ký',caller='18446744073709551615',request='37'),
               record('connected','service_b','transport'), record('timeout',level='ERROR')]

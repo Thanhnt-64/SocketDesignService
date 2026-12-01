@@ -32,6 +32,8 @@ const state = {
   levels: new Set(),
   records: [],
   cursor: 0,
+  since: null,
+  clearing: false,
   meta: { services: {}, modules: {}, levels: {}, files: [] },
   live: true,
   mode: "live",
@@ -99,6 +101,7 @@ function query(cursor = 0) {
     if ($(key).value.trim()) q.set(key, $(key).value.trim());
   for (const key of ["after", "before"])
     if ($(key).value) q.set(key, new Date($(key).value).toISOString());
+  if (state.since) q.set("since", state.since);
   q.set("limit", $("limit").value);
   if (cursor) q.set("cursor", String(cursor));
   return q;
@@ -262,11 +265,11 @@ function renderRows() {
   const wrap = $("table-wrap"),
     scroll = wrap.scrollTop,
     fragment = document.createDocumentFragment();
-  for (const row of state.records) {
+  for (const [index, row] of state.records.entries()) {
     const tr = document.createElement("tr");
     tr.dataset.id = row._id;
     tr.style.setProperty("--module-color", color(row.module));
-    if (state.tint) tr.style.backgroundColor = color(row.module) + "05";
+    if (state.tint) tr.style.backgroundColor = color(row.module) + "35";
     tr.classList.toggle("selected", state.selected?._id === row._id);
     tr.tabIndex = 0;
     tr.setAttribute(
@@ -279,26 +282,27 @@ function renderRows() {
     });
     const time = localTime(row.timestamp),
       timeCell = document.createElement("td");
-    timeCell.append(
-      text("span", time.clock, "clock"),
-      text("span", time.day, "day"),
-    );
+    timeCell.textContent = time.clock;
+    timeCell.title = `${time.day} · ${row.timestamp}`;
     const level = document.createElement("td");
     level.append(text("span", row.level, "severity " + row.level));
-    const origin = document.createElement("td");
-    origin.append(
-      text("span", row.service, "service-name"),
-      text("span", row.module, "module-pill"),
-    );
-    const location = document.createElement("td");
-    location.append(
-      text("div", row.class || row.component || "—", "location"),
-      text("span", `${row.function || ""}:${row.line ?? ""}`, "function"),
-    );
-    location.title = `${row.file || ""}:${row.line || ""}`;
+    tr.dataset.level = row.level;
+    const cell = (value) => {
+      const td = text("td", value ?? "—");
+      td.title = String(value ?? "");
+      return td;
+    };
+    const number = cell(index + 1);
+    const service = cell(row.service);
+    const module = cell(row.module);
+    const className = cell(row.class || row.component);
+    const func = cell(row.function);
+    const line = cell(row.line);
+    line.title = `${row.file || ""}:${row.line ?? ""}`;
     const message = document.createElement("td");
     message.className = "message-cell";
-    message.append(highlight(row.message));
+    message.append(highlight(row.message.replace(/[\r\n]+/g, " ↵ ")));
+    message.title = row.message;
     if (canTrace(row)) {
       const trace = text(
         "button",
@@ -312,7 +316,17 @@ function renderRows() {
       });
       message.append(trace);
     }
-    tr.append(timeCell, level, origin, location, message);
+    tr.append(
+      number,
+      timeCell,
+      level,
+      service,
+      module,
+      className,
+      func,
+      line,
+      message,
+    );
     fragment.append(tr);
   }
   $("rows").replaceChildren(fragment);
@@ -373,6 +387,12 @@ function showDetail(row) {
 }
 function notice(meta) {
   const messages = [];
+  if (state.mode === "live" && state.since)
+    messages.push(
+      "Fresh view since " +
+        new Date(state.since).toLocaleTimeString() +
+        ". Reload page to see retained history.",
+    );
   if (meta.invalid)
     messages.push(`${meta.invalid} invalid/oversized lines skipped`);
   if (meta.tail_skipped_bytes)
@@ -392,6 +412,7 @@ function notice(meta) {
   $("notice").hidden = !messages.length;
 }
 async function load(reset = false) {
+  if (state.clearing) return;
   if (state.mode === "import") {
     renderImported();
     return;
@@ -607,6 +628,35 @@ $("module-tint").onchange = () => {
   document.body.classList.toggle("no-tint", !state.tint);
   renderRows();
 };
+$("clear-btn").onclick = async () => {
+  if (state.clearing) return;
+  state.clearing = true;
+  $("clear-btn").disabled = true;
+  state.generation++;
+  state.controller?.abort();
+  state.busy = false;
+  try {
+    if (state.mode === "live") {
+      const response = await fetch("/api/records?limit=1");
+      if (!response.ok) throw Error("Cannot clear view: server unavailable");
+      const data = await response.json();
+      state.since = data.now;
+      state.cursor = 0;
+    } else {
+      state.imported = [];
+    }
+    state.records = [];
+    $("close-detail").click();
+    renderRows();
+    toast("View cleared. Original log files are unchanged.");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    state.clearing = false;
+    $("clear-btn").disabled = false;
+    load(true);
+  }
+};
 $("reset").onclick = () => {
   state.services.clear();
   state.modules.clear();
@@ -638,6 +688,7 @@ $("file-input").onchange = () => {
 };
 $("return-live").onclick = () => {
   state.mode = "live";
+  state.since = null;
   state.imported = [];
   state.records = [];
   state.cursor = 0;

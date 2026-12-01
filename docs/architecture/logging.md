@@ -191,3 +191,24 @@ python3 tests/tools/browser_smoke.py
 QA thực hiện multi-service/module filter, search, request trace, export download,
 color persistence, live pause/resume/rotate, local import, literal HTML safety và
 mobile overflow. Logger harness được kiểm tra thêm ASan/UBSan và TSan.
+
+### Clear logs để test lượt mới
+
+Bấm **Clear logs** trên thanh công cụ để bắt đầu lượt xem mới. Tool chỉ hiện log
+có timestamp từ lúc bấm trở đi; service vẫn chạy và file gốc không bị xóa hay
+truncate. Filter, Reset filters và Export filtered đều áp dụng trong lượt mới.
+Nếu đang Pause thì vẫn Pause; bật Live để theo dõi tiếp. Lượt xem áp dụng riêng
+cho tab hiện tại; reload trang để xem lại lịch sử còn trong bộ nhớ server.
+Với Open files, Clear logs bỏ các record đã import khỏi lượt xem; có thể import
+lại file gốc. Mốc thời gian lấy từ server, không phụ thuộc đồng hồ browser.
+
+### Bảng log dạng DLT Viewer
+
+Giao diện dùng nền sáng, font monospace và một hàng cho mỗi record:
+`# | Time | Level | Service | Module | Class | Function | Line | Message`.
+Các cột metadata có độ rộng cố định; Message dùng phần còn lại, có thanh cuộn
+ngang khi cửa sổ hẹp. Nội dung dài được rút gọn, xuống dòng hiển thị bằng `↵`.
+Click hàng (hoặc focus rồi Enter) để đọc message nguyên bản và metadata ở panel
+bên dưới; Raw JSON có thể mở rộng. Di chuột lên Time xem ngày đầy đủ, lên Line
+xem source file. Màu vẫn theo module và cho phép tùy chỉnh như trước.
+Ảnh giao diện trong tài liệu dùng dữ liệu mẫu từ bài kiểm tra UI.
