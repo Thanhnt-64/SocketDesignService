@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -98,6 +99,49 @@ class IndexTests(unittest.TestCase):
         outside=self.root/'outside.txt';outside.write_text(line(message='private'))
         (self.root/'link.jsonl').symlink_to(outside)
         self.assertEqual(self.index.query({})['total'],0)
+    def test_clear_catches_rotation_during_discovery(self):
+        self.file.write_text(line(message='old'))
+        original_open = logview.os.open
+        rotated = False
+        def rotate_then_open(name, flags):
+            nonlocal rotated
+            if not rotated:
+                rotated = True
+                self.file.rename(self.root/'driver.jsonl.1')
+                self.file.write_text(line(message='new file'))
+            return original_open(name, flags)
+        with mock.patch.object(logview.os, 'open', side_effect=rotate_then_open):
+            result = self.index.clear()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual(result['cleared'], 2)
+        self.assertEqual(self.file.read_bytes(), b'')
+        self.assertEqual((self.root/'driver.jsonl.1').read_bytes(), b'')
+
+    def test_clear_erases_all_files_and_restarts_index(self):
+        for i in range(5):
+            (self.root/f'old{i}.jsonl.1').write_text(line(message='archive'))
+        self.file.write_text(line(message='active'))
+        unrelated = self.root/'notes.txt'
+        unrelated.write_text('keep')
+        outside = self.root/'outside.txt'
+        outside.write_text('private')
+        (self.root/'symlink.jsonl').symlink_to(outside)
+        index = logview.Index([self.root], max_files=1)
+        old = index.query({})
+        result = index.clear()
+        self.assertEqual(result['cleared'], 6)
+        self.assertEqual(result['errors'], [])
+        self.assertEqual(outside.read_text(), 'private')
+        self.assertEqual(unrelated.read_text(), 'keep')
+        self.assertTrue(all(p.stat().st_size == 0 for p in self.root.glob('*.jsonl*') if not p.is_symlink()))
+        self.assertEqual(index.query({})['total'], 0)
+        self.assertEqual(logview.Index([self.root]).query({})['total'], 0)
+        with self.file.open('a') as writer:
+            writer.write(line(message='fresh'))
+        new = index.query({'cursor': [str(old['cursor'])]})
+        self.assertEqual([r['message'] for r in new['records']], ['fresh'])
+        self.assertGreater(new['revision'], old['revision'])
+
     def test_optional_legacy_module_and_service_colors(self):
         row = record()
         del row['module']
@@ -132,6 +176,21 @@ class HttpTests(unittest.TestCase):
         self.server.shutdown();self.thread.join();self.server.server_close();self.temp.cleanup()
     def get(self,path):
         return urllib.request.urlopen(self.url+path,timeout=3)
+    def test_clear_requires_explicit_same_origin_post(self):
+        path = self.root/'sample.jsonl'
+        def post(headers):
+            request = urllib.request.Request(self.url+'/api/clear', data=b'', headers=headers, method='POST')
+            return urllib.request.urlopen(request, timeout=3)
+        for headers in ({}, {'X-Trace-Studio':'1', 'Origin':'https://other.example'}):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                post(headers)
+            self.assertEqual(error.exception.code, 403)
+            self.assertGreater(path.stat().st_size, 0)
+        result = json.load(post({'X-Trace-Studio':'1', 'Origin':self.url}))
+        self.assertEqual(result['cleared'], 1)
+        self.assertEqual(path.read_bytes(), b'')
+        self.assertEqual(json.load(self.get('/api/records'))['total'], 0)
+
     def test_api_export_assets_and_invalid_parameters(self):
         data=json.load(self.get('/api/records?service=driver&module=rpc'))
         self.assertEqual(data['matched'],1)

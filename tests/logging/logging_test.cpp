@@ -26,6 +26,29 @@ int main(int argc, char** argv) {
             config.maxMessageBytes = 64;
         if (mode == "off")
             config.level = ipc::log::Level::Off;
+        if (mode == "clear") {
+            config.maxFileBytes = 2048;
+            ipc::log::Logger logger;
+            logger.configure(config);
+            for (int round = 0; round < 3; ++round) {
+                for (int i = 0; i < 15; ++i)
+                    logger.write(ipc::log::Level::Info,
+                                 "SocketTest",
+                                 "Worker",
+                                 __func__,
+                                 __FILE__,
+                                 __LINE__,
+                                 "round=" + std::to_string(round) + " " + std::string(400, 'x'));
+                if (!logger.flush())
+                    return 3;
+                std::cout << "READY " << round << std::endl;
+                std::string command;
+                if (!std::getline(std::cin, command) || command != "continue")
+                    return 4;
+            }
+            logger.shutdown();
+            return logger.stats().errors ? 5 : 0;
+        }
         if (mode == "metadata") {
             auto& logger = ipc::log::Logger::instance();
             logger.configure(config);

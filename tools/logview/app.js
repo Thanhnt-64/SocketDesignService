@@ -31,7 +31,7 @@ const state = {
   levels: new Set(),
   records: [],
   cursor: 0,
-  since: null,
+  revision: null,
   clearing: false,
   meta: { services: {}, levels: {}, files: [] },
   live: true,
@@ -103,7 +103,6 @@ function query(cursor = 0) {
     if ($(key).value.trim()) q.set(key, $(key).value.trim());
   for (const key of ["after", "before"])
     if ($(key).value) q.set(key, new Date($(key).value).toISOString());
-  if (state.since) q.set("since", state.since);
   q.set("limit", $("limit").value);
   if (cursor) q.set("cursor", String(cursor));
   return q;
@@ -374,12 +373,6 @@ function showDetail(row) {
 }
 function notice(meta) {
   const messages = [];
-  if (state.mode === "live" && state.since)
-    messages.push(
-      "Fresh view since " +
-        new Date(state.since).toLocaleTimeString() +
-        ". Reload page to see retained history.",
-    );
   if (meta.invalid)
     messages.push(`${meta.invalid} invalid/oversized lines skipped`);
   if (meta.tail_skipped_bytes)
@@ -422,9 +415,13 @@ async function load(reset = false) {
       throw Error((await response.json()).error || "Cannot read logs");
     const data = await response.json();
     if (generation !== state.generation) return;
+    const clearedElsewhere =
+      state.revision !== null && state.revision !== data.revision;
+    state.revision = data.revision;
+    if (clearedElsewhere) $("close-detail").click();
     state.meta = data;
     state.cursor = data.cursor;
-    if (reset) state.records = data.records;
+    if (reset || clearedElsewhere) state.records = data.records;
     else if (data.records.length) {
       const merged = new Map(state.records.map((row) => [row._id, row]));
       for (const row of data.records) merged.set(row._id, row);
@@ -434,7 +431,7 @@ async function load(reset = false) {
     }
     facets();
     notice(data);
-    if (reset || data.records.length) renderRows();
+    if (reset || clearedElsewhere || data.records.length) renderRows();
     updateConnection(true, state.live ? "Live files" : "Connected · paused");
     $("update-time").textContent =
       "Updated " + new Date().toLocaleTimeString("en-GB", { hour12: false });
@@ -578,6 +575,11 @@ async function importFiles(files) {
   toast(`Opened ${records.length.toLocaleString()} records locally`);
 }
 function updateLive() {
+  $("clear-btn").disabled = state.mode === "import";
+  $("clear-btn").title =
+    state.mode === "import"
+      ? "Return to live files to delete logs on disk"
+      : "Permanently delete log contents in the current directory";
   $("live-btn").classList.toggle("on", state.live);
   $("live-btn").setAttribute("aria-pressed", state.live);
   $("live-btn").querySelector("span").textContent = state.live
@@ -610,26 +612,31 @@ $("service-tint").onchange = () => {
   renderRows();
 };
 $("clear-btn").onclick = async () => {
-  if (state.clearing) return;
+  if (state.clearing || state.mode !== "live") return;
   state.clearing = true;
   $("clear-btn").disabled = true;
   state.generation++;
   state.controller?.abort();
   state.busy = false;
   try {
-    if (state.mode === "live") {
-      const response = await fetch("/api/records?limit=1");
-      if (!response.ok) throw Error("Cannot clear view: server unavailable");
-      const data = await response.json();
-      state.since = data.now;
-      state.cursor = 0;
-    } else {
-      state.imported = [];
+    const response = await fetch("/api/clear", {
+      method: "POST",
+      headers: { "X-Trace-Studio": "1" },
+    });
+    const data = await response.json();
+    state.cursor = 0;
+    state.revision = data.revision;
+    if (!response.ok) {
+      throw Error(
+        data.errors?.map((e) => `${e.file}: ${e.error}`).join("; ") ||
+          data.error ||
+          "Cannot clear log files",
+      );
     }
     state.records = [];
     $("close-detail").click();
     renderRows();
-    toast("View cleared. Original log files are unchanged.");
+    toast(`Deleted log contents from ${data.cleared} files.`);
   } catch (error) {
     toast(error.message);
   } finally {
@@ -668,7 +675,7 @@ $("file-input").onchange = () => {
 };
 $("return-live").onclick = () => {
   state.mode = "live";
-  state.since = null;
+  state.revision = null;
   state.imported = [];
   state.records = [];
   state.cursor = 0;

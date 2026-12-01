@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Trace Studio: dependency-free, read-only JSONL viewer and terminal filter."""
+"""Trace Studio: dependency-free, JSONL viewer and terminal filter."""
 import argparse
 from collections import Counter, deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
+import stat as stat_module
 from pathlib import Path
 import re
 import sys
@@ -100,8 +102,9 @@ class Index:
         self.catching_up = False
         self.next_file = 0
         self.files = []
+        self.revision = 0
 
-    def discover(self):
+    def discover(self, unlimited=False):
         paths = []
         for root in self.paths:
             if root.is_dir():
@@ -117,7 +120,50 @@ class Index:
                 pass
         files.sort()
         self.skipped_files = max(0, len(files)-self.max_files)
-        return files[-self.max_files:]
+        return files if unlimited else files[-self.max_files:]
+
+    def clear(self):
+        """Erase contents in place so running append writers retain their file handles.
+
+        Clear every recognized log, including files outside the indexing window.
+        Never follow symlinks or touch unrelated files.
+        """
+        with self.lock:
+            erased, failures = set(), {}
+            # Rediscover after each pass to catch files renamed by a rotating writer.
+            for _ in range(3):
+                pending = [(name, info) for _, name, info in self.discover(unlimited=True)
+                           if (info.st_dev, info.st_ino) not in erased]
+                if not pending:
+                    break
+                for name, expected in pending:
+                    key = (expected.st_dev, expected.st_ino)
+                    try:
+                        fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                        try:
+                            opened = os.fstat(fd)
+                            if not stat_module.S_ISREG(opened.st_mode) or (
+                                opened.st_dev, opened.st_ino) != key:
+                                raise OSError('File changed during clear; retry')
+                            os.ftruncate(fd, 0)
+                            erased.add(key)
+                        finally:
+                            os.close(fd)
+                    except OSError as error:
+                        failures[key] = str(error)
+            errors = [dict(file=Path(name).name,
+                           error=failures.get((info.st_dev, info.st_ino),
+                                              'File changed during clear; retry'))
+                      for _, name, info in self.discover(unlimited=True)
+                      if (info.st_dev, info.st_ino) not in erased]
+            self.rows.clear()
+            self.states.clear()
+            self.bytes = self.invalid = self.evicted = self.oversized = 0
+            self.tail_skipped = self.skipped_files = self.next_file = 0
+            self.catching_up = False
+            self.files = []
+            self.revision += 1
+            return dict(cleared=len(erased), errors=errors, revision=self.revision)
 
     def scan(self):
         """Bound each pass to 8 MiB; use inode identities across rename/rotation."""
@@ -232,7 +278,7 @@ class Index:
             modules = Counter(row['module'] for row in snapshot)
             levels = Counter(row['level'] for row in snapshot)
             oldest = snapshot[0]['_id'] if snapshot else self.sequence
-            return dict(records=[public(row) for row in records], cursor=next_cursor, has_more=more,
+            return dict(revision=self.revision, records=[public(row) for row in records], cursor=next_cursor, has_more=more,
                         now=datetime.now(timezone.utc).isoformat(), total=len(snapshot), indexed_bytes=self.bytes, matched=len(selected), services=dict(sorted(services.items())),
                         modules=dict(sorted(modules.items())), levels=dict(levels), files=self.files,
                         invalid=self.invalid, evicted=self.evicted, oversized=self.oversized,
@@ -263,6 +309,24 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def do_POST(self):
+        if self.path != '/api/clear':
+            self.reply(404, b'Not found', 'text/plain')
+            return
+        # A custom same-origin request prevents cross-site form submissions from deleting logs.
+        origin = self.headers.get('Origin')
+        if (self.headers.get('X-Trace-Studio') != '1' or
+            origin and urlsplit(origin).netloc != self.headers.get('Host')):
+            self.reply(403, b'{"error":"Same-origin Trace Studio request required"}', 'application/json')
+            return
+        try:
+            data = self.server.index.clear()
+        except OSError:
+            self.reply(500, b'{"error":"Cannot clear log directory"}', 'application/json')
+            return
+        self.reply(200 if not data['errors'] else 500,
+                   json.dumps(data).encode(), 'application/json')
 
     def do_GET(self):
         parsed = urlsplit(self.path)

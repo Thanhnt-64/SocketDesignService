@@ -30,8 +30,9 @@ python3 tools/logview.py serve logs --port 8765
 ```
 
 Mở địa chỉ HTTP mà chương trình in ra trong browser local.
-Server mặc định bind `127.0.0.1`, chỉ đọc thư mục được chỉ định. Không có API sửa/xóa
-log, không có analytics hay request ra dịch vụ ngoài. `--host` chỉ dành cho trường
+Server mặc định bind `127.0.0.1`, đọc thư mục được chỉ định. Nút **Clear logs**
+xóa nội dung file log trong thư mục đó qua POST; không có analytics hay request
+ra dịch vụ ngoài. `--host` chỉ dành cho trường
 hợp bạn chủ động cấu hình truy cập mạng phù hợp; tool không có authentication.
 
 ![Trace Studio](../images/logview.png)
@@ -212,13 +213,25 @@ mobile overflow. Logger harness được kiểm tra thêm ASan/UBSan và TSan.
 
 ### Clear logs để test lượt mới
 
-Bấm **Clear logs** trên thanh công cụ để bắt đầu lượt xem mới. Tool chỉ hiện log
-có timestamp từ lúc bấm trở đi; service vẫn chạy và file gốc không bị xóa hay
-truncate. Filter, Reset filters và Export filtered đều áp dụng trong lượt mới.
-Nếu đang Pause thì vẫn Pause; bật Live để theo dõi tiếp. Lượt xem áp dụng riêng
-cho tab hiện tại; reload trang để xem lại lịch sử còn trong bộ nhớ server.
-Với Open files, Clear logs bỏ các record đã import khỏi lượt xem; có thể import
-lại file gốc. Mốc thời gian lấy từ server, không phụ thuộc đồng hồ browser.
+Bấm **Clear logs** để **xóa nội dung log trên đĩa**, bao gồm các file rotate và
+file ngoài giới hạn index. Đây không phải thao tác ẩn lượt xem: reload trang,
+mở lại tool hoặc đổi filter đều không khôi phục được nội dung đã xóa.
+Nếu cần giữ một lượt test, Export filtered trước khi clear, lưu ngoài thư mục log.
+
+Tool làm rỗng file tại chỗ, không unlink file đang được service mở. File rỗng vẫn
+còn tên; Driver/A/B tiếp tục append log mới bình thường. Chỉ các file log được
+nhận diện trong thư mục đang xem bị tác động; không đệ quy thư mục con, không
+xóa file khác hay đi theo symlink. Clear áp dụng cho tất cả service/level, không
+chỉ các dòng khớp filter. Lỗi xóa được báo trên giao diện, không báo thành công giả.
+Các tab khác cập nhật theo lần poll kế tiếp; tab Pause cập nhật khi resume/reload.
+
+Log mới vẫn được ghi nếu service đang chạy, kể cả các record còn chờ trong queue
+của process lúc bấm. Dừng service trước nếu muốn thư mục giữ trống hoàn toàn.
+Logger giữ chế độ append sau rotate và cập nhật lại bộ đếm dung lượng để tiếp tục
+rotate đúng sau clear. Rebuild các binary để nhận cập nhật này.
+
+Với **Open files**, browser không có quyền xóa file gốc nên nút Clear logs bị
+vô hiệu hóa; chọn **Return to live files** để xóa log trong thư mục server.
 
 ### Bảng log dạng DLT Viewer
 

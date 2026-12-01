@@ -76,6 +76,7 @@ test: all
 	timeout 45 $(BUILD_DIR)/driver_test
 	python3 tests/integration/process_test.py $(BUILD_DIR)
 	python3 tests/logging/check_logs.py $(BUILD_DIR)/logging_test
+	timeout 30 python3 tests/logging/check_clear.py $(BUILD_DIR)/logging_test
 	python3 -m unittest discover -s tests/tools -p 'test_*.py'
 integration: driver services
 	python3 tests/integration/process_test.py $(BUILD_DIR)

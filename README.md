@@ -142,6 +142,8 @@ python3 tools/logview.py serve logs --port 8765
 
 Trace Studio: filter nhiều service, màu service tùy chỉnh, search, level/time,
 caller + request tracing, live follow, local file import và filtered export.
+Nút **Clear logs** xóa nội dung file log trên đĩa, gồm cả file rotate; reload
+không khôi phục log đã xóa. File đang mở được làm rỗng để service ghi tiếp.
 Tool chỉ cần Python/browser, không cần npm install. Có CLI khi cần lọc nhanh:
 
 ```sh

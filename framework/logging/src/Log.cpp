@@ -258,7 +258,7 @@ void Logger::rotate() {
             std::filesystem::rename(from, path_ + '.' + std::to_string(n));
     }
     std::filesystem::rename(path_, path_ + ".1");
-    file_.open(path_, std::ios::out | std::ios::trunc | std::ios::binary);
+    file_.open(path_, std::ios::out | std::ios::app | std::ios::binary);
     if (!file_)
         throw std::runtime_error("cannot rotate log file");
     fileBytes_ = 0;
@@ -291,6 +291,11 @@ void Logger::run() noexcept {
                 batch.swap(queue_);
                 stopping = stopping_;
             }
+            // External clear truncates in place. Refresh rotation accounting after flushing.
+            file_.flush();
+            if (!file_)
+                throw std::runtime_error("cannot flush log file");
+            fileBytes_ = std::filesystem::file_size(path_);
             std::uint64_t completed = 0;
             for (const auto& record : batch) {
                 output(record);

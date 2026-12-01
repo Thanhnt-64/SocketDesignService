@@ -94,6 +94,7 @@ with tempfile.TemporaryDirectory() as directory:
             imported.write_text(json.dumps(row('local','rpc','imported needle','18446744073709551615'))+'\n'+json.dumps(bootstrap)+'\n')
             page.locator('#file-input').set_input_files(str(imported))
             expect(page.locator('#source-title')).to_have_text('Imported files')
+            assert page.locator('#clear-btn').is_disabled()
             assert page.locator('#rows tr').count()==2
             assert page.locator('#rows .trace-link').count()==1
             page.locator('#rows tr').nth(1).click()
@@ -105,12 +106,14 @@ with tempfile.TemporaryDirectory() as directory:
             page.locator('#return-live').click()
             expect(page.locator('#source-title')).to_have_text('Local log directory')
             expect(page.locator('#rows tr')).to_have_count(11)
-            original = log.read_bytes()
             page.locator('#clear-btn').click()
             expect(page.locator('#rows tr')).to_have_count(0)
             page.locator('#reset').click()
             expect(page.locator('#rows tr')).to_have_count(0)
-            assert log.read_bytes() == original
+            assert log.read_bytes() == b''
+            assert (root/'session.jsonl.1').read_bytes() == b''
+            page.reload()
+            expect(page.locator('#rows tr')).to_have_count(0)
             fresh = row('service_b', 'rpc', 'new test run')
             fresh['timestamp'] = datetime.now(timezone.utc).isoformat()
             with log.open('a') as stream:
@@ -122,7 +125,7 @@ with tempfile.TemporaryDirectory() as directory:
             download.value.save_as(root/'artifacts'/'fresh.jsonl')
             assert len((root/'artifacts'/'fresh.jsonl').read_text().splitlines()) == 1
             page.reload()
-            expect(page.locator('#rows tr')).to_have_count(12)
+            expect(page.locator('#rows tr')).to_have_count(1)
             page.set_viewport_size({'width':390,'height':844})
             page.wait_for_timeout(200)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'mobile page overflow'
