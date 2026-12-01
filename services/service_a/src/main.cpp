@@ -1,3 +1,5 @@
+#define IPC_LOG_SERVICE "service_a"
+#define IPC_LOG_CLASS "Observer"
 #include "Service.h"
 #include "Log.h"
 #include "Process.h"
@@ -43,9 +45,7 @@ class Observer final : public Handler {
         if (message.source != provider_ || message.service != demo::serviceB ||
             message.operation != demo::changed)
             return;
-        IPC_LOG_DEBUG("subscription",
-                      "Observer",
-                      "Receive provider=" << message.source << " bytes=" << message.payload.size());
+        IPC_LOG_DEBUG("Receive provider=" << message.source << " bytes=" << message.payload.size());
         auto event = demo::Codec::event(message.payload);
         std::lock_guard<std::mutex> lock(mutex_);
         if (!active_)
@@ -58,7 +58,7 @@ class Observer final : public Handler {
             enqueue(event);
     }
     void activate(std::uint64_t token) {
-        IPC_LOG_INFO("subscription", "Observer", "Activate token=" << token);
+        IPC_LOG_INFO("Activate token=" << token);
         std::lock_guard<std::mutex> lock(mutex_);
         token_ = token;
         for (auto event : early_)
@@ -89,9 +89,7 @@ class Observer final : public Handler {
     }
     void handleMessage(const Message& message) override {
         auto event = demo::Codec::event(ipc::Bytes(message.payload.begin(), message.payload.end()));
-        IPC_LOG_INFO("service",
-                     "Observer",
-                     "Handle event token=" << event.subscription << " value=" << event.value);
+        IPC_LOG_INFO("Handle event token=" << event.subscription << " value=" << event.value);
         queued_.fetch_sub(1);
         std::lock_guard<std::mutex> lock(mutex_);
         if (active_ && event.subscription == token_) {
@@ -116,7 +114,7 @@ int main(int argc, char** argv) {
         ipc::log::Config logConfig;
         logConfig.service = "service_a";
         ipc::log::Logger::instance().configure(logConfig);
-        IPC_LOG_INFO("app", "Main", "Process started");
+        IPC_LOG_INFO_AS("Main", "Process started");
         const auto raw = argc > 1 ? std::stoul(argv[1]) : 9000;
         if (raw > 65535)
             throw std::invalid_argument("invalid port");
@@ -180,7 +178,7 @@ int main(int argc, char** argv) {
         std::cout << "PASS service_a API/reverse-API/event/Handler/unsubscribe" << std::endl;
         return 0;
     } catch (const std::exception& error) {
-        IPC_LOG_ERROR("app", "Main", error.what());
+        IPC_LOG_ERROR_AS("Main", error.what());
         std::cerr << "service_a: " << error.what() << '\n';
         return 1;
     }

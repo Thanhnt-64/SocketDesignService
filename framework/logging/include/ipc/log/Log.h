@@ -50,7 +50,8 @@ class Logger {
                const char* file,
                int line,
                std::string message,
-               std::optional<Trace> trace = {}) noexcept;
+               std::optional<Trace> trace = {},
+               std::string_view service = {}) noexcept;
     bool flush(); // Blocking barrier: call from application/shutdown, not I/O callbacks.
     void shutdown() noexcept;
     Stats stats() const noexcept;
@@ -59,7 +60,7 @@ class Logger {
   private:
     struct Record {
         Level level;
-        std::string module, component, function, file, message, tid;
+        std::string module, component, function, file, message, tid, service;
         int line;
         std::optional<Trace> trace;
         std::chrono::system_clock::time_point time;
@@ -87,9 +88,15 @@ class Logger {
 };
 } // namespace ipc::log
 
-// component is an explicit class/component tag: C++17 has no portable class-name intrinsic.
-// Formatting is lazy and guarded; logging must never throw into an Asio handler.
-#define IPC_LOG_IMPL(level, module, component, trace, expression)                                  \
+// Define these in a .cpp before including this header. Empty service uses Config.service.
+#ifndef IPC_LOG_SERVICE
+#define IPC_LOG_SERVICE ""
+#endif
+#ifndef IPC_LOG_CLASS
+#define IPC_LOG_CLASS "Unknown"
+#endif
+
+#define IPC_LOG_IMPL(level, component, trace, expression)                                          \
     do {                                                                                           \
         auto& ipc_logger_ = ::ipc::log::Logger::instance();                                        \
         if (ipc_logger_.enabled(level)) {                                                          \
@@ -97,23 +104,35 @@ class Logger {
                 std::ostringstream ipc_text_;                                                      \
                 ipc_text_ << expression;                                                           \
                 ipc_logger_.write(level,                                                           \
-                                  module,                                                          \
+                                  "SocketTest",                                                    \
                                   component,                                                       \
                                   __func__,                                                        \
                                   __FILE__,                                                        \
                                   __LINE__,                                                        \
                                   ipc_text_.str(),                                                 \
-                                  trace);                                                          \
+                                  trace,                                                           \
+                                  IPC_LOG_SERVICE);                                                \
             } catch (...) {                                                                        \
             }                                                                                      \
         }                                                                                          \
     } while (false)
-#define IPC_LOG_TRACE(m, c, e) IPC_LOG_IMPL(::ipc::log::Level::Trace, m, c, std::nullopt, e)
-#define IPC_LOG_DEBUG(m, c, e) IPC_LOG_IMPL(::ipc::log::Level::Debug, m, c, std::nullopt, e)
-#define IPC_LOG_INFO(m, c, e) IPC_LOG_IMPL(::ipc::log::Level::Info, m, c, std::nullopt, e)
-#define IPC_LOG_WARN(m, c, e) IPC_LOG_IMPL(::ipc::log::Level::Warn, m, c, std::nullopt, e)
-#define IPC_LOG_ERROR(m, c, e) IPC_LOG_IMPL(::ipc::log::Level::Error, m, c, std::nullopt, e)
-#define IPC_LOG_DEBUG_CTX(m, c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Debug, m, c, t, e)
-#define IPC_LOG_INFO_CTX(m, c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Info, m, c, t, e)
-#define IPC_LOG_WARN_CTX(m, c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Warn, m, c, t, e)
-#define IPC_LOG_ERROR_CTX(m, c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Error, m, c, t, e)
+#define IPC_LOG_TRACE(e) IPC_LOG_IMPL(::ipc::log::Level::Trace, IPC_LOG_CLASS, std::nullopt, e)
+#define IPC_LOG_TRACE_CTX(t, e) IPC_LOG_IMPL(::ipc::log::Level::Trace, IPC_LOG_CLASS, t, e)
+#define IPC_LOG_TRACE_AS(c, e) IPC_LOG_IMPL(::ipc::log::Level::Trace, c, std::nullopt, e)
+#define IPC_LOG_TRACE_AS_CTX(c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Trace, c, t, e)
+#define IPC_LOG_DEBUG(e) IPC_LOG_IMPL(::ipc::log::Level::Debug, IPC_LOG_CLASS, std::nullopt, e)
+#define IPC_LOG_DEBUG_CTX(t, e) IPC_LOG_IMPL(::ipc::log::Level::Debug, IPC_LOG_CLASS, t, e)
+#define IPC_LOG_DEBUG_AS(c, e) IPC_LOG_IMPL(::ipc::log::Level::Debug, c, std::nullopt, e)
+#define IPC_LOG_DEBUG_AS_CTX(c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Debug, c, t, e)
+#define IPC_LOG_INFO(e) IPC_LOG_IMPL(::ipc::log::Level::Info, IPC_LOG_CLASS, std::nullopt, e)
+#define IPC_LOG_INFO_CTX(t, e) IPC_LOG_IMPL(::ipc::log::Level::Info, IPC_LOG_CLASS, t, e)
+#define IPC_LOG_INFO_AS(c, e) IPC_LOG_IMPL(::ipc::log::Level::Info, c, std::nullopt, e)
+#define IPC_LOG_INFO_AS_CTX(c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Info, c, t, e)
+#define IPC_LOG_WARN(e) IPC_LOG_IMPL(::ipc::log::Level::Warn, IPC_LOG_CLASS, std::nullopt, e)
+#define IPC_LOG_WARN_CTX(t, e) IPC_LOG_IMPL(::ipc::log::Level::Warn, IPC_LOG_CLASS, t, e)
+#define IPC_LOG_WARN_AS(c, e) IPC_LOG_IMPL(::ipc::log::Level::Warn, c, std::nullopt, e)
+#define IPC_LOG_WARN_AS_CTX(c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Warn, c, t, e)
+#define IPC_LOG_ERROR(e) IPC_LOG_IMPL(::ipc::log::Level::Error, IPC_LOG_CLASS, std::nullopt, e)
+#define IPC_LOG_ERROR_CTX(t, e) IPC_LOG_IMPL(::ipc::log::Level::Error, IPC_LOG_CLASS, t, e)
+#define IPC_LOG_ERROR_AS(c, e) IPC_LOG_IMPL(::ipc::log::Level::Error, c, std::nullopt, e)
+#define IPC_LOG_ERROR_AS_CTX(c, t, e) IPC_LOG_IMPL(::ipc::log::Level::Error, c, t, e)

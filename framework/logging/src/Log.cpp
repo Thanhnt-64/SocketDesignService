@@ -183,7 +183,8 @@ void Logger::write(Level level,
                    const char* source,
                    int line,
                    std::string message,
-                   std::optional<Trace> trace) noexcept {
+                   std::optional<Trace> trace,
+                   std::string_view service) noexcept {
     if (!enabled(level))
         return;
     try {
@@ -212,6 +213,7 @@ void Logger::write(Level level,
                           std::string(source).substr(0, 256),
                           std::move(message),
                           tid,
+                          service.empty() ? config_.service : std::string(service.substr(0, 120)),
                           line,
                           trace,
                           now,
@@ -231,7 +233,7 @@ std::string Logger::encode(const Record& r) const {
         std::chrono::duration_cast<std::chrono::microseconds>(r.time.time_since_epoch()).count();
     std::ostringstream out;
     out << "{\"timestamp\":" << quote(timestamp(r.time)) << ",\"time_us\":" << us
-        << ",\"level\":" << quote(name(r.level)) << ",\"service\":" << quote(config_.service)
+        << ",\"level\":" << quote(name(r.level)) << ",\"service\":" << quote(r.service)
         << ",\"module\":" << quote(r.module) << ",\"component\":" << quote(r.component)
         << ",\"class\":" << quote(r.component) << ",\"function\":" << quote(r.function)
         << ",\"file\":" << quote(r.file) << ",\"line\":" << r.line << ",\"pid\":" << ::getpid()
@@ -271,7 +273,7 @@ void Logger::output(const Record& record) {
     fileBytes_ += line.size();
     ++written_;
     if (config_.console)
-        std::cerr << timestamp(record.time) << " [" << name(record.level) << "] " << config_.service
+        std::cerr << timestamp(record.time) << " [" << name(record.level) << "] " << record.service
                   << '/' << record.module << ' ' << record.component << ' ' << record.function
                   << ':' << record.line << ' ' << record.message << '\n';
 }
@@ -298,12 +300,13 @@ void Logger::run() noexcept {
             if (dropped > reported) {
                 output(
                     {Level::Warn,
-                     "logging",
+                     "SocketTest",
                      "Logger",
                      "run",
                      __FILE__,
                      "Queue overflow: dropped " + std::to_string(dropped - reported) + " records",
                      threadId(),
+                     config_.service,
                      __LINE__,
                      {},
                      std::chrono::system_clock::now(),

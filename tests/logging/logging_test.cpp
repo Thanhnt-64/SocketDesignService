@@ -1,8 +1,11 @@
+#define IPC_LOG_CLASS "Worker"
 #include "Log.h"
 #include <iostream>
 #include <limits>
 #include <thread>
 #include <vector>
+void logCustomMetadata();
+void logFallbackMetadata();
 int main(int argc, char** argv) {
     if (argc != 3)
         return 2;
@@ -23,13 +26,25 @@ int main(int argc, char** argv) {
             config.maxMessageBytes = 64;
         if (mode == "off")
             config.level = ipc::log::Level::Off;
+        if (mode == "metadata") {
+            auto& logger = ipc::log::Logger::instance();
+            logger.configure(config);
+            IPC_LOG_INFO("Process default " << 7);
+            logCustomMetadata();
+            logFallbackMetadata();
+            if (!logger.flush())
+                return 3;
+            logger.shutdown();
+            std::cout << logger.stats().written << " 0\n";
+            return 0;
+        }
         if (mode == "disabled") {
             config.level = ipc::log::Level::Error;
             auto& logger = ipc::log::Logger::instance();
             logger.configure(config);
             int evaluated = 0;
-            IPC_LOG_DEBUG("test", "Worker", ++evaluated);
-            IPC_LOG_ERROR("test", "Worker", "Only error");
+            IPC_LOG_DEBUG(++evaluated);
+            IPC_LOG_ERROR("Only error");
             if (evaluated || !logger.flush())
                 return 3;
             logger.shutdown();

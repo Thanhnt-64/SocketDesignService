@@ -37,6 +37,8 @@ Target tự truyền include path, C++17 và dependency threads.
 ## API tối thiểu
 
 ```cpp
+#define IPC_LOG_SERVICE "my_app"
+#define IPC_LOG_CLASS "Resolver"
 #include <ipc/log/Log.h>
 
 int main() {
@@ -45,7 +47,7 @@ int main() {
     config.directory = "logs";
     auto& logger = ipc::log::Logger::instance();
     logger.configure(config); // Trước khi khởi động application threads.
-    IPC_LOG_INFO("discovery", "Resolver", "Found service " << 42);
+    IPC_LOG_INFO("Found service " << 42);
     const bool ok = logger.flush();
     logger.shutdown(); // Sau khi dừng các thread có thể ghi log.
     return ok ? 0 : 1;
@@ -70,7 +72,7 @@ cmake --build build/log-consumer -j2
 ```
 
 File JSONL tương thích Trace Studio (`tools/logview.py` trong repository gốc).
-Service/module mới được nhận diện từ record, không phải khai báo danh sách.
+Service mới được nhận diện từ record, không phải khai báo danh sách.
 Adapter protocol `MessageLog.h` nằm ở layer protocol, không thuộc thư viện này.
 Header cũ `Log.h` vẫn được giữ làm compatibility include.
 
@@ -78,3 +80,16 @@ Kiểm tra đóng gói từ repository gốc: `python3 tests/logging/check_packa
 (cần CMake và compiler C++17). Test copy riêng thư viện, build static/shared,
 install rồi di chuyển prefix, build/run consumer và kiểm tra JSONL; đồng thời
 kiểm tra cách dùng `add_subdirectory`.
+
+## Metadata theo file
+
+Đặt `IPC_LOG_SERVICE` và `IPC_LOG_CLASS` trước mọi include trong `.cpp`.
+Không define service thì dùng `Config.service`; không define class thì dùng
+`"Unknown"`. Function/file/line tự động. Module luôn là `"SocketTest"` trong
+macro API. Service override chỉ thay metadata, không thay file output hay singleton.
+
+Các level TRACE/DEBUG/INFO/WARN/ERROR cùng nhận một expression. Với context dùng
+`IPC_LOG_INFO_CTX(trace, "Request " << id)`. Nếu một file có nhiều class, dùng
+`IPC_LOG_INFO_AS("OtherClass", "Message")` hoặc
+`IPC_LOG_INFO_AS_CTX("OtherClass", trace, "Message")`.
+Cú pháp cũ `(module, class, message)` cần chuyển sang API mới.

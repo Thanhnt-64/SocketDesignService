@@ -98,6 +98,15 @@ class IndexTests(unittest.TestCase):
         outside=self.root/'outside.txt';outside.write_text(line(message='private'))
         (self.root/'link.jsonl').symlink_to(outside)
         self.assertEqual(self.index.query({})['total'],0)
+    def test_optional_legacy_module_and_service_colors(self):
+        row = record()
+        del row['module']
+        normalized = logview.normalize(row)
+        self.assertEqual(normalized['module'], 'SocketTest')
+        a = logview.terminal(record(module='rpc'), True)
+        b = logview.terminal(record(module='transport'), True)
+        self.assertEqual(a, b)  # Color and visible fields depend on service, not module.
+
     def test_terminal_escapes_controls_and_color_is_stable(self):
         row=record('bad\x1b[2J\ntext',module='rpc\x1b[31m')
         plain=logview.terminal(row,False)

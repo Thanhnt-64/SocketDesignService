@@ -1,3 +1,4 @@
+#define IPC_LOG_CLASS "Handler"
 #include "Handler.h"
 #include "Log.h"
 
@@ -9,8 +10,7 @@ void Handler::sendMessage(int what, std::string payload) {
 }
 
 void Handler::sendMessage(Message msg) {
-    IPC_LOG_TRACE(
-        "runtime", "Handler", "Enqueue what=" << msg.what << " bytes=" << msg.payload.size());
+    IPC_LOG_TRACE("Enqueue what=" << msg.what << " bytes=" << msg.payload.size());
     if (msg.target == nullptr) {
         msg.target = this;
     }

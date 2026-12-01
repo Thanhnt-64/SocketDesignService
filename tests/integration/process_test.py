@@ -98,16 +98,17 @@ try:
                 assert record['pid']==child.pid and record['class'] and record['function'] and record['line']>0
                 assert record['timestamp'].endswith('Z') and record['tid']
                 records.append(record)
-    modules={record['module'] for record in records}
-    expected={'app','driver','registry','protocol','transport','rpc','interface','runtime','service','subscription'}
-    assert expected<=modules, expected-modules
+    assert {record['module'] for record in records} == {'SocketTest'}
+    expected={'Driver','Endpoint','Stub','TcpConnection','TcpListener','Looper','ServiceB'}
+    classes={record['class'] for record in records}
+    assert expected<=classes, expected-classes
     correlations={}
     for record in records:
         if record.get('request','0')!='0' and record.get('caller','0')!='0':
             key=(record['caller'],record['request'])
             correlations.setdefault(key,set()).add(record['service'])
     assert any({'driver','service_a','service_b'}<=services for services in correlations.values())
-    stubs=[record for record in records if record['module']=='rpc' and record['class']=='Stub' and 'caller' in record]
+    stubs=[record for record in records if record['class']=='Stub' and 'caller' in record]
     assert stubs and all(record['destination']!='0' and record['service_id']!='0' for record in stubs)
     print(f'PASS file logging: {len(records)} valid JSONL records, all layers and cross-process caller/request correlation')
 

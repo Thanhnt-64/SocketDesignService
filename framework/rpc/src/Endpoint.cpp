@@ -1,3 +1,4 @@
+#define IPC_LOG_CLASS "Endpoint"
 #include "Endpoint.h"
 #include "MessageLog.h"
 #include <limits>
@@ -44,7 +45,7 @@ std::future<Result<void>> Endpoint::connect(asio::ip::tcp::endpoint address) {
             promise->set_value(failure(ErrorCode::Closed, "Endpoint connect is single-use"));
             return;
         }
-        IPC_LOG_INFO("rpc", "Endpoint", "Connecting to Driver port=" << address.port());
+        IPC_LOG_INFO("Connecting to Driver port=" << address.port());
         self->state_ = State::Connecting;
         self->connecting_ = promise;
         std::weak_ptr<Endpoint> weak = self;
@@ -88,7 +89,7 @@ std::future<Result<void>> Endpoint::bind(ServiceId id, std::shared_ptr<Stub> stu
                 failure(ErrorCode::InvalidArgument, "invalid/duplicate local service"));
             return;
         }
-        IPC_LOG_INFO("rpc", "Endpoint", "Bind local service=" << id);
+        IPC_LOG_INFO("Bind local service=" << id);
         self->services_.emplace(id, std::move(stub));
         promise->set_value(Result<void>{});
     });
@@ -199,9 +200,7 @@ std::future<Result<Bytes>> Endpoint::asyncCall(ServiceAddress address,
             message.operation = operation;
             message.request = id;
             message.payload = std::move(payload);
-            IPC_LOG_DEBUG_CTX("rpc",
-                              "Endpoint",
-                              logTrace(message),
+            IPC_LOG_DEBUG_CTX(logTrace(message),
                               "Request submitted bytes=" << message.payload.size());
             self->connection_->asyncSend(
                 MessageProtocol::encode(message), [weak, id](std::error_code ec) {
@@ -236,9 +235,9 @@ void Endpoint::complete(RequestId id, std::optional<Failure> error, Bytes payloa
                            found->second.expected.service,
                            found->second.operation};
     if (error) {
-        IPC_LOG_WARN_CTX("rpc", "Endpoint", trace, "Call failed: " << error->message);
+        IPC_LOG_WARN_CTX(trace, "Call failed: " << error->message);
     } else {
-        IPC_LOG_DEBUG_CTX("rpc", "Endpoint", trace, "Call completed");
+        IPC_LOG_DEBUG_CTX(trace, "Call completed");
     }
     auto pending = std::move(found->second);
     pending_.erase(found);
@@ -293,9 +292,7 @@ void Endpoint::receive(Bytes frame) {
     ProtocolMessage message;
     try {
         message = MessageProtocol::decode(frame);
-        IPC_LOG_DEBUG_CTX("rpc",
-                          "Endpoint",
-                          logTrace(message),
+        IPC_LOG_DEBUG_CTX(logTrace(message),
                           "Dispatch incoming type=" << static_cast<int>(message.type));
     } catch (const std::invalid_argument&) {
         shutdown(failure(ErrorCode::Disconnected, "invalid protocol message from Driver"));
@@ -326,7 +323,7 @@ void Endpoint::receive(Bytes frame) {
             if (address.service != expected.bootstrapService ||
                 message.destination != address.endpoint)
                 throw std::invalid_argument("invalid Driver registration reply");
-            IPC_LOG_INFO("rpc", "Endpoint", "Driver assigned endpoint=" << address.endpoint);
+            IPC_LOG_INFO("Driver assigned endpoint=" << address.endpoint);
             identity_.store(address.endpoint);
         } catch (const std::invalid_argument&) {
             shutdown(failure(ErrorCode::Disconnected, "invalid Driver registration reply"));
@@ -369,10 +366,7 @@ void Endpoint::request(ProtocolMessage message) {
                       });
 }
 void Endpoint::respond(ProtocolMessage request, Reply reply) {
-    IPC_LOG_DEBUG_CTX("rpc",
-                      "Endpoint",
-                      logTrace(request),
-                      "Sending reply status=" << static_cast<int>(reply.status));
+    IPC_LOG_DEBUG_CTX(logTrace(request), "Sending reply status=" << static_cast<int>(reply.status));
     if (state_ != State::Running)
         return;
     ProtocolMessage response;
@@ -500,7 +494,7 @@ Endpoint::notify(ServiceAddress destination, OperationId operation, Bytes payloa
     return future;
 }
 void Endpoint::event(ProtocolMessage message) {
-    IPC_LOG_DEBUG_CTX("rpc", "Endpoint", logTrace(message), "Event received");
+    IPC_LOG_DEBUG_CTX(logTrace(message), "Event received");
     if (!message.source) {
         if (message.service ||
             message.operation != static_cast<OperationId>(DriverOperation::PeerDisconnected))
@@ -555,9 +549,7 @@ void Endpoint::event(ProtocolMessage message) {
     });
 }
 void Endpoint::shutdown(std::optional<Failure> error) {
-    IPC_LOG_INFO("rpc",
-                 "Endpoint",
-                 "Shutdown endpoint=" << identity()
+    IPC_LOG_INFO("Shutdown endpoint=" << identity()
                                       << " reason=" << (error ? error->message : "closed"));
     if (state_ == State::Closed)
         return;

@@ -63,7 +63,7 @@ $(BUILD_DIR)/transport_test: $(call obj,tests/transport/transport_test.cpp) $(CO
 $(BUILD_DIR)/protocol_test: $(call obj,tests/protocol/protocol_test.cpp) $(BUILD_DIR)/libprotocol.a $(LOGGING_LIB)
 $(BUILD_DIR)/rpc_test: $(call obj,tests/rpc/rpc_test.cpp) $(CORE) $(LOGGING_LIB)
 $(BUILD_DIR)/driver_test: $(call obj,tests/driver/driver_test.cpp) $(ALL_LIBS)
-$(BUILD_DIR)/logging_test: $(call obj,tests/logging/logging_test.cpp) $(LOGGING_LIB)
+$(BUILD_DIR)/logging_test: $(call obj,tests/logging/logging_test.cpp tests/logging/metadata_source.cpp) $(LOGGING_LIB)
 $(addprefix $(BUILD_DIR)/,$(PROGRAMS)):
 	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
 

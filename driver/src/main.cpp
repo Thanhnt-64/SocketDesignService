@@ -1,3 +1,5 @@
+#define IPC_LOG_SERVICE "driver"
+#define IPC_LOG_CLASS "Main"
 #include "Driver.h"
 #include "Log.h"
 #include <csignal>
@@ -8,7 +10,7 @@ int main(int argc, char** argv) {
         ipc::log::Config logConfig;
         logConfig.service = "driver";
         ipc::log::Logger::instance().configure(logConfig);
-        IPC_LOG_INFO("app", "Main", "Process started");
+        IPC_LOG_INFO("Process started");
         unsigned long port = argc > 1 ? std::stoul(argv[1]) : 9000;
         if (port > 65535)
             throw std::invalid_argument("invalid port");
@@ -27,7 +29,7 @@ int main(int argc, char** argv) {
         worker.join();
         return 0;
     } catch (const std::exception& error) {
-        IPC_LOG_ERROR("app", "Main", error.what());
+        IPC_LOG_ERROR(error.what());
         std::cerr << "driver: " << error.what() << '\n';
         return 1;
     }

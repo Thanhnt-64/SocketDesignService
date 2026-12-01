@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Optional UI QA: needs Playwright and installed Chromium; tool itself needs neither."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -38,18 +39,19 @@ with tempfile.TemporaryDirectory() as directory:
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(f'http://127.0.0.1:{server.server_port}')
             expect(page.locator('#rows tr')).to_have_count(9)
-            expect(page.locator('thead th')).to_have_count(9)
-            expect(page.locator('#rows tr').first.locator('td')).to_have_count(9)
+            expect(page.locator('thead th')).to_have_count(8)
+            assert page.locator('#modules').count() == 0
+            expect(page.locator('#rows tr').first.locator('td')).to_have_count(8)
             assert page.locator('#rows tr').first.bounding_box()['height'] <= 30
             assert page.locator('#rows tr').nth(2).locator('td').nth(3).inner_text() == 'service_b'
             assert page.locator('#rows img').count()==0 and not page.evaluate('window.injected||false')
-            swatches=page.locator('#modules input[type=color]').evaluate_all('(nodes)=>nodes.map(n=>n.value)')
-            assert len(set(swatches))==len(swatches),'default module colors must be distinct'
-            page.get_by_role('checkbox',name='Filter module rpc',exact=True).check()
-            page.get_by_role('checkbox',name='Filter module transport',exact=True).check()
-            expect(page.locator('#rows tr')).to_have_count(3)
+            swatches=page.locator('#services input[type=color]').evaluate_all('(nodes)=>nodes.map(n=>n.value)')
+            assert len(set(swatches))==len(swatches),'default service colors must be distinct'
+            page.get_by_role('checkbox',name='Filter service service_b',exact=True).check()
+            expect(page.locator('#rows tr')).to_have_count(4)
             page.locator('#search').fill('needle')
-            expect(page.locator('#rows tr')).to_have_count(2)
+            expect(page.locator('#rows tr')).to_have_count(1)
+            page.get_by_role('checkbox',name='Filter service service_b',exact=True).uncheck()
             page.get_by_role('checkbox',name='Filter service service_a',exact=True).check()
             expect(page.locator('#rows tr')).to_have_count(1)
             page.locator('#rows .trace-link').click()
@@ -61,6 +63,8 @@ with tempfile.TemporaryDirectory() as directory:
             table_box = page.locator('#table-wrap').bounding_box()
             detail_box = page.locator('#inspector').bounding_box()
             assert detail_box['y'] >= table_box['y'] + table_box['height'] - 1
+            if os.environ.get('TRACE_STUDIO_SCREENSHOT'):
+                page.screenshot(path=os.environ['TRACE_STUDIO_SCREENSHOT'])
 
             with page.expect_download() as download:page.locator('#export-btn').click()
             exported=download.value;exported.save_as(root/'artifacts'/'export.jsonl')
@@ -68,11 +72,11 @@ with tempfile.TemporaryDirectory() as directory:
             page.keyboard.press('Escape');assert page.locator('#inspector').is_hidden()
             page.locator('#reset').click()
             expect(page.locator('#rows tr')).to_have_count(9)
-            swatch=page.get_by_label('Color for rpc',exact=True)
+            swatch=page.get_by_label('Color for service_b',exact=True)
             swatch.evaluate("el=>{el.value='#ff6677';el.dispatchEvent(new Event('input',{bubbles:true}));}")
             page.reload();expect(page.locator('#rows tr')).to_have_count(9)
-            assert page.get_by_label('Color for rpc',exact=True).input_value()=='#ff6677'
-            assert not page.get_by_role('checkbox',name='Filter module rpc',exact=True).is_checked()
+            assert page.get_by_label('Color for service_b',exact=True).input_value()=='#ff6677'
+            assert not page.get_by_role('checkbox',name='Filter service service_b',exact=True).is_checked()
             page.locator('#live-btn').click()
             with log.open('a') as stream:stream.write(json.dumps(row('service_a','rpc','live appended'))+'\n')
             page.wait_for_timeout(1200)
@@ -86,6 +90,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert len(ids)==len(set(ids))
             imported=root/'artifacts'/'local.jsonl'
             bootstrap=row('local','runtime','other imported','1');bootstrap['caller']='0'
+            del bootstrap['module']
             imported.write_text(json.dumps(row('local','rpc','imported needle','18446744073709551615'))+'\n'+json.dumps(bootstrap)+'\n')
             page.locator('#file-input').set_input_files(str(imported))
             expect(page.locator('#source-title')).to_have_text('Imported files')
@@ -123,6 +128,6 @@ with tempfile.TemporaryDirectory() as directory:
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'mobile page overflow'
             assert not errors,errors
             browser.close()
-        print('PASS browser: service/module search, trace, export, colors, live/rotation, local import, XSS and mobile layout')
+        print('PASS browser: service search, trace, export, colors, live/rotation, local import, XSS and mobile layout')
     finally:
         server.shutdown();thread.join();server.server_close()

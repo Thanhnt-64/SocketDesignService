@@ -466,7 +466,7 @@ table {
   border-spacing: 0;
   table-layout: fixed;
   width: 100%;
-  min-width: 1270px;
+  min-width: 1160px;
   font: 12px var(--mono);
 }
 th {
@@ -501,18 +501,15 @@ th:nth-child(4) {
   width: 112px;
 }
 th:nth-child(5) {
-  width: 110px;
-}
-th:nth-child(6) {
   width: 125px;
 }
-th:nth-child(7) {
+th:nth-child(6) {
   width: 130px;
 }
-th:nth-child(8) {
+th:nth-child(7) {
   width: 55px;
 }
-th:nth-child(9) {
+th:nth-child(8) {
   width: auto;
 }
 td {
@@ -530,7 +527,7 @@ tbody tr {
   cursor: pointer;
 }
 tbody tr td:first-child {
-  border-left: 3px solid var(--module-color);
+  border-left: 3px solid var(--service-color);
   color: #536177;
 }
 body.no-tint tbody tr td:first-child {

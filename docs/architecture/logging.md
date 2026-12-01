@@ -2,7 +2,7 @@
 
 Logging dùng thư viện chuẩn C++17, không phụ thuộc Asio, RPC, fmt hoặc spdlog.
 File là **JSONL UTF-8**, mỗi dòng một record, không ANSI color hoặc dấu phân cách
-trang trí. Tool trình bày thành bảng và gán màu theo module.
+trang trí. Tool trình bày thành bảng và gán màu theo service.
 
 ## Bắt đầu
 
@@ -38,9 +38,9 @@ hợp bạn chủ động cấu hình truy cập mạng phù hợp; tool không 
 
 ## Giao diện
 
-- Chọn nhiều **service** và **module**; các lựa chọn trong cùng nhóm là OR,
-  giữa các nhóm là AND. Không chọn mục nào nghĩa là tất cả.
-- Mỗi module có màu riêng mặc định; click swatch để đổi, lưu trong localStorage.
+- Chọn nhiều **service**; các lựa chọn trong cùng nhóm là OR,
+  với các filter khác là AND. Không chọn mục nào nghĩa là tất cả.
+- Mỗi service có màu riêng mặc định; click swatch để đổi, lưu trong localStorage.
   Màu chỉ áp dụng ở viewer, không được ghi thành escape code trong log file.
 - Search literal không phân biệt hoa/thường trong message/location/IDs và các
   field của record. Kết quả được highlight bằng text nodes, không render log như HTML.
@@ -48,7 +48,7 @@ hợp bạn chủ động cấu hình truy cập mạng phù hợp; tool không 
   bảng/thời gian nhập filter hiển thị theo timezone của browser.
 - Click dòng mở inspector: timestamp, class/function/file/line, PID/TID, routing
   IDs, raw JSON và byte offset trong file. Có nút copy JSON.
-- Click `caller / req` hoặc **Filter caller + request** để bỏ filter service/module
+- Click `caller / req` hoặc **Filter caller + request** để bỏ filter service
   và xem cùng correlation qua nhiều process. ID 64-bit lưu dạng string để JS
   không làm tròn. Pair chỉ unique trong vòng đời một Driver; khi trộn nhiều run/Driver phải
   giới hạn time range để tránh gộp các ID được dùng lại. Nút filter giữ time range
@@ -67,9 +67,8 @@ hợp bạn chủ động cấu hình truy cập mạng phù hợp; tool không 
 ## CLI filter và export
 
 ```sh
-# Chỉ service_b, lấy hai module, search một chuỗi; tự có màu khi stdout là TTY.
-python3 tools/logview.py show logs --service service_b \
-  --module rpc --module subscription -q 'token='
+# Chỉ service_b và search một chuỗi; tự có màu theo service khi stdout là TTY.
+python3 tools/logview.py show logs --service service_b -q 'token='
 
 # Theo dõi WARN/ERROR mới.
 python3 tools/logview.py show logs --min-level WARN --follow
@@ -78,14 +77,14 @@ python3 tools/logview.py show logs --min-level WARN --follow
 python3 tools/logview.py show logs --caller 2 --request 37
 
 # Export JSONL; --json xuất các kết quả được giữ trong index, không chèn ANSI.
-python3 tools/logview.py show logs --module transport --json > transport-filtered.jsonl
+python3 tools/logview.py show logs --service service_b --json > service-b-filtered.jsonl
 
 # Time window, UTC nếu không chỉ định timezone.
 python3 tools/logview.py show logs --after '2026-11-24T10:00:00+07:00' \
   --before '2026-11-24T10:30:00+07:00' --color never
 ```
 
-`--service`, `--module`, `--level` có thể lặp. Có `--pid`, `--tid`, `--limit`,
+`--service`, `--level` có thể lặp. `--module` còn hỗ trợ ở CLI để lọc file cũ. Có `--pid`, `--tid`, `--limit`,
 `--max-records`, `--max-files`, `--color auto|always|never`. Tên level viết hoa.
 Terminal output escape control characters trong imported records để tránh log
 chèn terminal command/escape sequence.
@@ -115,21 +114,40 @@ File symlink trong thư mục theo dõi không được mở. Record partial ch�
 Main cấu hình logger **trước khi tạo framework objects/I/O threads**:
 
 ```cpp
+// Đặt trong .cpp, trước mọi include, tránh define trong shared header.
+#define IPC_LOG_SERVICE "service_a"
+#define IPC_LOG_CLASS "ServiceA"
+#include <ipc/log/Log.h>
+
+// Trong hàm startup, trước các thread:
 ipc::log::Config config;
-config.service = "my_service";
+config.service = "service_a";
 config.directory = "logs";
 config.level = ipc::log::Level::Debug;
 ipc::log::Logger::instance().configure(config);
 
-IPC_LOG_INFO("subscription", "Service", "Subscribed peer=" << peer);
-IPC_LOG_DEBUG_CTX("rpc", "Endpoint", trace, "Request sent");
+IPC_LOG_INFO("Subscribed peer=" << peer);
+IPC_LOG_DEBUG_CTX(trace, "Request sent");
 ```
 
-Các macro TRACE/DEBUG/INFO/WARN/ERROR tự chèn function/file/line. Class/component
-được truyền rõ (`"Endpoint"`) vì C++17 không có intrinsic portable lấy riêng
-class name. `component` và `class` dùng cùng tag này; `service` là process label,
-`module` là nhóm trách nhiệm: app, driver, registry, protocol, transport, rpc,
-interface, runtime, service, subscription.
+Các macro TRACE/DEBUG/INFO/WARN/ERROR nhận **một message expression**, hỗ trợ `<<`,
+tự chèn function/file/line. `IPC_LOG_SERVICE` gắn tên service vào từng record;
+không define (hoặc chuỗi rỗng) thì dùng `Config.service` của process.
+`IPC_LOG_CLASS` gắn class/component; không define thì là `"Unknown"`.
+Module mặc định `"SocketTest"`, giữ trong JSONL để tương thích; không còn cột/filter
+module trên web. Class/component dùng cùng một tag.
+
+Nếu một .cpp có nhiều class, dùng `IPC_LOG_INFO_AS("OtherClass", "message")` để
+chỉ định class cho một dòng. Dạng có trace là
+`IPC_LOG_INFO_AS_CTX("OtherClass", trace, "message")`.
+Cú pháp cũ ba tham số không còn dùng; chuyển
+`IPC_LOG_INFO("rpc", "Proxy", "Call")` thành `IPC_LOG_INFO("Call")` với
+`#define IPC_LOG_CLASS "Proxy"` đầu file.
+
+Service define chỉ đổi metadata record, không cấu hình lại singleton hay mở file
+riêng. Tên file vẫn lấy từ `Config.service` + PID/run-id; nên dùng cùng tên cho
+Config và define ở các file của cùng service. Thư viện framework để service
+fallback về Config để tái sử dụng trong Driver, A và B.
 
 Field: timestamp UTC milliseconds, time_us (để sắp thứ tự chi tiết hơn), level,
 service/module/component/class/function/file/line, PID/TID, sequence, message.
@@ -188,7 +206,7 @@ Browser QA tùy chọn (Playwright + Chromium đã cài, không phải dependenc
 python3 tests/tools/browser_smoke.py
 ```
 
-QA thực hiện multi-service/module filter, search, request trace, export download,
+QA thực hiện multi-service filter, search, request trace, export download,
 color persistence, live pause/resume/rotate, local import, literal HTML safety và
 mobile overflow. Logger harness được kiểm tra thêm ASan/UBSan và TSan.
 
@@ -205,7 +223,7 @@ lại file gốc. Mốc thời gian lấy từ server, không phụ thuộc đ�
 ### Bảng log dạng DLT Viewer
 
 Giao diện dùng nền sáng, font monospace và một hàng cho mỗi record:
-`# | Time | Level | Service | Module | Class | Function | Line | Message`.
+`# | Time | Level | Service | Class | Function | Line | Message`.
 Các cột metadata có độ rộng cố định; Message dùng phần còn lại, có thanh cuộn
 ngang khi cửa sổ hẹp. Nội dung dài được rút gọn, xuống dòng hiển thị bằng `↵`.
 Click hàng (hoặc focus rồi Enter) để đọc message nguyên bản và metadata ở panel

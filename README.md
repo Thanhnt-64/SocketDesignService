@@ -140,12 +140,12 @@ IPC_LOG_LEVEL=DEBUG ./build/driver 9000
 python3 tools/logview.py serve logs --port 8765
 ```
 
-Trace Studio: filter nhiều service/module, màu module tùy chỉnh, search, level/time,
+Trace Studio: filter nhiều service, màu service tùy chỉnh, search, level/time,
 caller + request tracing, live follow, local file import và filtered export.
 Tool chỉ cần Python/browser, không cần npm install. Có CLI khi cần lọc nhanh:
 
 ```sh
-python3 tools/logview.py show logs --service service_b --module subscription --follow
+python3 tools/logview.py show logs --service service_b --follow
 ```
 
 Hướng dẫn/API, giới hạn window/rotation và ảnh giao diện:

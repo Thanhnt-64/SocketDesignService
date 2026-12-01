@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='ipclog-package-') as directory:
         env=dict(os.environ,IPC_LOG_DIR=str(tmp/('logs-'+shared)),IPC_LOG_LEVEL='INFO',IPC_LOG_CONSOLE='0')
         run(str(consumer/'log_consumer'),env=env)
         records=[json.loads(line) for f in pathlib.Path(env['IPC_LOG_DIR']).glob('*.jsonl') for line in f.read_text().splitlines()]
-        assert len(records)==1 and records[0]['service']=='external_app' and records[0]['module']=='discovery',records
+        assert len(records)==1 and records[0]['service']=='external_app' and records[0]['module']=='SocketTest' and records[0]['class']=='Resolver',records
         print('PASS standalone relocated install + external consumer: shared='+shared)
     app=tmp/'source-app'; app.mkdir()
     (app/'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.16)\nproject(App LANGUAGES CXX)\nadd_subdirectory(../logging logging)\nadd_executable(app ../logging/examples/consumer/main.cpp)\ntarget_link_libraries(app PRIVATE IpcLog::Logging)\n')

@@ -31,11 +31,11 @@ def normalize(row):
     json.dumps(row, allow_nan=False)
     when = date(row['timestamp'])
     level = str(row['level']).upper()
-    if level not in LEVELS or not row.get('service') or not row.get('module'):
+    if level not in LEVELS or not row.get('service') :
         raise ValueError('missing log fields')
     out = {key: value for key, value in row.items() if not key.startswith('_')}
     out.update(timestamp=when.isoformat(timespec='milliseconds').replace('+00:00', 'Z'), level=level,
-               service=str(row['service']), module=str(row['module']))
+               service=str(row['service']), module=str(row.get('module', 'SocketTest')))
     for key in ('caller', 'request', 'source', 'destination', 'service_id', 'operation', 'tid', 'class', 'component', 'function', 'file'):
         if key in out:
             out[key] = str(out[key])
@@ -295,7 +295,7 @@ def module_color(module):
     return [75, 114, 213, 221, 81, 208, 141, 203][value % 8]
 
 def terminal(row, color):
-    line = (f"{row['timestamp']} {row['level']:5} {row['service']}/{row['module']} "
+    line = (f"{row['timestamp']} {row['level']:5} {row['service']} "
             f"{row.get('class', row.get('component', ''))} {row.get('function', '')}:{row.get('line', '')} "
             f"pid={row.get('pid', '')} tid={row.get('tid', '')}")
     if 'request' in row:
@@ -305,7 +305,7 @@ def terminal(row, color):
     line += ' ' + message
     line = ''.join(c if ord(c) >= 32 and ord(c) != 127 else f'\\x{ord(c):02x}' for c in line)
     line = line.encode('utf-8', 'backslashreplace').decode('utf-8')
-    return f'\x1b[38;5;{module_color(row["module"])}m{line}\x1b[0m' if color else line
+    return f'\x1b[38;5;{module_color(row["service"])}m{line}\x1b[0m' if color else line
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)

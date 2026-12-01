@@ -1,3 +1,4 @@
+#define IPC_LOG_CLASS "MessageQueue"
 #include "MessageQueue.h"
 #include "Log.h"
 
@@ -24,7 +25,7 @@ std::optional<Message> MessageQueue::next() {
 }
 
 void MessageQueue::quit() {
-    IPC_LOG_DEBUG("runtime", "MessageQueue", "Queue shutdown");
+    IPC_LOG_DEBUG("Queue shutdown");
     {
         std::lock_guard<std::mutex> lock(mtx_);
         quitting_ = true;

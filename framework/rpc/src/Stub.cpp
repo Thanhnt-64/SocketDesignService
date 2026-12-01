@@ -1,3 +1,4 @@
+#define IPC_LOG_CLASS "Stub"
 #include "Stub.h"
 #include "Log.h"
 #include <stdexcept>
@@ -14,7 +15,7 @@ void Stub::asyncInvoke(Context context, OperationId operation, Bytes bytes, Comp
     auto queued = queued_.load();
     do {
         if (queued >= capacity_) {
-            IPC_LOG_WARN("rpc", "Stub", "Service executor queue full capacity=" << capacity_);
+            IPC_LOG_WARN("Service executor queue full capacity=" << capacity_);
             done({Status::Unavailable, {}});
             return;
         }
@@ -31,17 +32,15 @@ void Stub::asyncInvoke(Context context, OperationId operation, Bytes bytes, Comp
                                                context.callee,
                                                context.service,
                                                operation};
-                   IPC_LOG_DEBUG_CTX("rpc", "Stub", trace, "Invoke operation=" << operation);
+                   IPC_LOG_DEBUG_CTX(trace, "Invoke operation=" << operation);
                    Reply reply;
                    try {
                        reply = self->service_->invoke(operation, bytes, context);
                    } catch (const std::invalid_argument&) {
-                       IPC_LOG_WARN(
-                           "rpc", "Stub", "Invalid business request operation=" << operation);
+                       IPC_LOG_WARN("Invalid business request operation=" << operation);
                        reply = {Status::InvalidRequest, {}};
                    } catch (...) {
-                       IPC_LOG_ERROR(
-                           "rpc", "Stub", "Service implementation threw operation=" << operation);
+                       IPC_LOG_ERROR("Service implementation threw operation=" << operation);
                        reply = {Status::InternalError, {}};
                    }
                    self->queued_.fetch_sub(1);

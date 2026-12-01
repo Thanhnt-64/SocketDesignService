@@ -59,17 +59,12 @@
           <span id="service-count" class="subcount">0</span>
         </div>
         <div id="services" class="facets" aria-label="Filter services"></div>
-        <div class="section-heading module-heading">
-          <h2>Modules</h2>
-          <span id="module-count" class="subcount">0</span>
-        </div>
-        <p class="hint">Mix modules. Click a swatch to change its color.</p>
-        <div id="modules" class="facets" aria-label="Filter modules"></div>
+        <p class="hint">Click a service swatch to change its color.</p>
         <div class="sidebar-bottom">
           <span class="overline">VIEW OPTIONS</span
           ><label class="toggle-line"
-            ><input type="checkbox" id="module-tint" checked /> Color rows by
-            module</label
+            ><input type="checkbox" id="service-tint" checked /> Color rows by
+            service</label
           ><label class="toggle-line"
             ><input type="checkbox" id="autoscroll" checked /> Follow newest
             entries</label
@@ -118,7 +113,7 @@
           <div class="filter-row">
             <div class="levels" id="levels" aria-label="Filter severity"></div>
             <div class="filter-right">
-              <span id="active-filters">All services · All modules</span
+              <span id="active-filters">All services</span
               ><select id="limit" aria-label="Visible record limit">
                 <option value="500">Latest 500</option>
                 <option value="2000">Latest 2,000</option>
@@ -166,7 +161,6 @@
                   <th>Time <small>LOCAL</small></th>
                   <th>Level</th>
                   <th>Service</th>
-                  <th>Module</th>
                   <th>Class</th>
                   <th>Function</th>
                   <th>Line</th>
@@ -211,7 +205,7 @@
         <footer>
           <span id="footer-status">Ready</span
           ><span
-            >JSONL <b>·</b> Millisecond timestamps <b>·</b> Color = module
+            >JSONL <b>·</b> Millisecond timestamps <b>·</b> Color = service
             <b>·</b> <kbd>Esc</kbd> close details</span
           >
         </footer>

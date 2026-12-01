@@ -1,3 +1,4 @@
+#define IPC_LOG_CLASS "Stub"
 #include "Service.h"
 #include "Log.h"
 namespace demo {
@@ -65,7 +66,7 @@ ipc::rpc::Reply Stub::invoke(ipc::OperationId operation,
                                 context.callee,
                                 context.service,
                                 operation};
-    IPC_LOG_DEBUG_CTX("interface", "Stub", trace, "Invoke operation=" << operation);
+    IPC_LOG_DEBUG_CTX(trace, "Invoke operation=" << operation);
     switch (static_cast<Operation>(operation)) {
     case Operation::Add:
         if (payload.size() != 8)

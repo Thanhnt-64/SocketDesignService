@@ -23,18 +23,17 @@ let savedColors = Object.create(null);
 try {
   savedColors = Object.assign(
     Object.create(null),
-    JSON.parse(localStorage.getItem("trace-studio-colors") || "{}"),
+    JSON.parse(localStorage.getItem("trace-studio-service-colors") || "{}"),
   );
 } catch (_) {}
 const state = {
   services: new Set(),
-  modules: new Set(),
   levels: new Set(),
   records: [],
   cursor: 0,
   since: null,
   clearing: false,
-  meta: { services: {}, modules: {}, levels: {}, files: [] },
+  meta: { services: {}, levels: {}, files: [] },
   live: true,
   mode: "live",
   imported: [],
@@ -45,23 +44,23 @@ const state = {
   tint: true,
 };
 let searchTimer, toastTimer;
-function color(module) {
-  if (/^#[0-9a-f]{6}$/i.test(savedColors[module] || ""))
-    return savedColors[module];
+function color(service) {
+  if (/^#[0-9a-f]{6}$/i.test(savedColors[service] || ""))
+    return savedColors[service];
   let hash = 2166136261;
-  for (const byte of new TextEncoder().encode(module))
+  for (const byte of new TextEncoder().encode(service))
     hash = Math.imul(hash ^ byte, 16777619) >>> 0;
   return PALETTE[hash % PALETTE.length];
 }
-function assignColors(modules) {
+function assignColors(services) {
   const used = new Set(Object.values(savedColors));
   let changed = false;
-  for (const module of Object.keys(modules).sort()) {
-    if (/^#[0-9a-f]{6}$/i.test(savedColors[module] || "")) continue;
+  for (const service of Object.keys(services).sort()) {
+    if (/^#[0-9a-f]{6}$/i.test(savedColors[service] || "")) continue;
     let chosen = PALETTE.find((value) => !used.has(value));
     if (!chosen) {
       let value = 0;
-      for (const c of module)
+      for (const c of service)
         value = (Math.imul(value, 31) + c.charCodeAt(0)) >>> 0;
       chosen =
         "#" +
@@ -71,13 +70,16 @@ function assignColors(modules) {
           )
           .join("");
     }
-    savedColors[module] = chosen;
+    savedColors[service] = chosen;
     used.add(chosen);
     changed = true;
   }
   if (changed)
     try {
-      localStorage.setItem("trace-studio-colors", JSON.stringify(savedColors));
+      localStorage.setItem(
+        "trace-studio-service-colors",
+        JSON.stringify(savedColors),
+      );
     } catch (_) {}
 }
 function text(tag, value, className) {
@@ -94,7 +96,7 @@ function toast(message) {
 }
 function query(cursor = 0) {
   const q = new URLSearchParams();
-  for (const key of ["services", "modules", "levels"])
+  for (const key of ["services", "levels"])
     for (const value of state[key]) q.append(key.slice(0, -1), value);
   if ($("search").value.trim()) q.set("q", $("search").value.trim());
   for (const key of ["caller", "request"])
@@ -139,7 +141,7 @@ function buildFacets(id, data, selected) {
         reload();
       });
       row.append(check);
-      if (id === "modules") {
+      if (id === "services") {
         const swatch = document.createElement("input");
         swatch.type = "color";
         swatch.className = "swatch";
@@ -150,7 +152,7 @@ function buildFacets(id, data, selected) {
           savedColors[name] = swatch.value;
           try {
             localStorage.setItem(
-              "trace-studio-colors",
+              "trace-studio-service-colors",
               JSON.stringify(savedColors),
             );
           } catch (_) {}
@@ -180,11 +182,9 @@ function buildFacets(id, data, selected) {
 }
 function facets() {
   const meta = state.meta;
-  assignColors(meta.modules);
+  assignColors(meta.services);
   buildFacets("services", meta.services, state.services);
-  buildFacets("modules", meta.modules, state.modules);
   $("service-count").textContent = Object.keys(meta.services).length;
-  $("module-count").textContent = Object.keys(meta.modules).length;
   $("levels").replaceChildren();
   for (const name of LEVELS) {
     const button = text("button", name, "level-toggle");
@@ -204,7 +204,7 @@ function facets() {
   $("warnings").textContent = Number(meta.levels.WARN || 0).toLocaleString();
   $("errors").textContent = Number(meta.levels.ERROR || 0).toLocaleString();
   $("active-filters").textContent =
-    `${state.services.size ? state.services.size + " services" : "All services"} · ${state.modules.size ? state.modules.size + " modules" : "All modules"}`;
+    `${state.services.size ? state.services.size + " services" : "All services"}`;
   $("root").textContent = meta.root || "No files";
   $("root").title = meta.root || "";
   $("file-count").textContent = `from ${(meta.files || []).length} files`;
@@ -253,7 +253,6 @@ function followTrace(row) {
   $("caller").value = row.caller;
   $("request").value = row.request;
   state.services.clear();
-  state.modules.clear();
   state.levels.clear();
   $("search").value = "";
   $("advanced").hidden = false;
@@ -268,13 +267,13 @@ function renderRows() {
   for (const [index, row] of state.records.entries()) {
     const tr = document.createElement("tr");
     tr.dataset.id = row._id;
-    tr.style.setProperty("--module-color", color(row.module));
-    if (state.tint) tr.style.backgroundColor = color(row.module) + "35";
+    tr.style.setProperty("--service-color", color(row.service));
+    if (state.tint) tr.style.backgroundColor = color(row.service) + "35";
     tr.classList.toggle("selected", state.selected?._id === row._id);
     tr.tabIndex = 0;
     tr.setAttribute(
       "aria-label",
-      `${row.level} ${row.service} ${row.module}: ${row.message}`,
+      `${row.level} ${row.service}: ${row.message}`,
     );
     tr.addEventListener("click", () => showDetail(row));
     tr.addEventListener("keydown", (e) => {
@@ -294,7 +293,6 @@ function renderRows() {
     };
     const number = cell(index + 1);
     const service = cell(row.service);
-    const module = cell(row.module);
     const className = cell(row.class || row.component);
     const func = cell(row.function);
     const line = cell(row.line);
@@ -316,17 +314,7 @@ function renderRows() {
       });
       message.append(trace);
     }
-    tr.append(
-      number,
-      timeCell,
-      level,
-      service,
-      module,
-      className,
-      func,
-      line,
-      message,
-    );
+    tr.append(number, timeCell, level, service, className, func, line, message);
     fragment.append(tr);
   }
   $("rows").replaceChildren(fragment);
@@ -350,7 +338,6 @@ function showDetail(row) {
     ["Timestamp", row.timestamp],
     ["Level", row.level],
     ["Service", row.service],
-    ["Module", row.module],
     ["Class", row.class || row.component],
     ["Function", row.function],
     ["Location", `${row.file || ""}:${row.line ?? ""}`],
@@ -469,7 +456,6 @@ function reload() {
 function matches(row) {
   if (
     (state.services.size && !state.services.has(row.service)) ||
-    (state.modules.size && !state.modules.has(row.module)) ||
     (state.levels.size && !state.levels.has(row.level))
   )
     return false;
@@ -488,11 +474,9 @@ function matches(row) {
 }
 function renderImported() {
   const services = Object.create(null),
-    modules = Object.create(null),
     levels = Object.create(null);
   for (const r of state.imported) {
     services[r.service] = (services[r.service] || 0) + 1;
-    modules[r.module] = (modules[r.module] || 0) + 1;
     levels[r.level] = (levels[r.level] || 0) + 1;
   }
   const selected = state.imported.filter(matches);
@@ -500,7 +484,6 @@ function renderImported() {
   state.meta = {
     ...state.meta,
     services,
-    modules,
     levels,
     total: state.imported.length,
     matched: selected.length,
@@ -530,13 +513,12 @@ async function importFiles(files) {
       if (!line.trim()) continue;
       try {
         const r = JSON.parse(line);
+        r.module ??= "SocketTest";
         if (
           !LEVELS.includes(r.level) ||
           typeof r.message !== "string" ||
           typeof r.service !== "string" ||
-          typeof r.module !== "string" ||
           !r.service ||
-          !r.module ||
           typeof r.timestamp !== "string" ||
           !Number.isFinite(Date.parse(r.timestamp))
         )
@@ -584,7 +566,6 @@ async function importFiles(files) {
   state.live = false;
   updateLive();
   state.services.clear();
-  state.modules.clear();
   state.levels.clear();
   $("search").value = "";
   $("caller").value = "";
@@ -623,8 +604,8 @@ $("live-btn").onclick = () => {
   if (state.live) load(false);
   else updateConnection(true, "Connected · paused");
 };
-$("module-tint").onchange = () => {
-  state.tint = $("module-tint").checked;
+$("service-tint").onchange = () => {
+  state.tint = $("service-tint").checked;
   document.body.classList.toggle("no-tint", !state.tint);
   renderRows();
 };
@@ -659,7 +640,6 @@ $("clear-btn").onclick = async () => {
 };
 $("reset").onclick = () => {
   state.services.clear();
-  state.modules.clear();
   state.levels.clear();
   for (const id of ["search", "caller", "request", "after", "before"])
     $(id).value = "";

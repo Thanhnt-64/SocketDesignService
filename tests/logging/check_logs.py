@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 binary=Path(sys.argv[1]).resolve()
-for mode in ('normal','rotate','pressure','disabled','encoding','off'):
+for mode in ('normal','rotate','pressure','disabled','encoding','off','metadata'):
     with tempfile.TemporaryDirectory() as directory:
         env={k:v for k,v in os.environ.items() if not k.startswith('IPC_LOG_')}
         result=subprocess.run([str(binary),mode,directory],capture_output=True,text=True,env=env,timeout=20,check=True)
@@ -19,11 +19,18 @@ for mode in ('normal','rotate','pressure','disabled','encoding','off'):
             continue
         assert records,mode
         for row in records:
-            assert row['timestamp'].endswith('Z') and (row['class']=='Worker' or row['module']=='logging')
+            assert row['timestamp'].endswith('Z') and (mode=='metadata' or row['class']=='Worker' or row['class']=='Logger')
             assert '\x1b' not in row['message']
             assert isinstance(row['line'],int) and row['pid']>0 and row['tid']
         submitted=[r for r in records if r['seq']]
-        if mode=='normal':
+        if mode=='metadata':
+            assert len(records)==3 and written==3 and dropped==0
+            assert [(r['service'], r['class']) for r in records] == [
+                ('test_metadata', 'Worker'), ('custom_service', 'CustomClass'), ('test_metadata', 'Unknown')]
+            assert all(r['module']=='SocketTest' and r['function'] and r['line']>0 for r in records)
+            assert records[1]['caller']=='2' and records[1]['request']=='37'
+            assert records[0]['message']=='Process default 7' and records[1]['message']=='Custom metadata 42'
+        elif mode=='normal':
             assert len(submitted)==800 and written==800 and dropped==0
             assert len({r['tid'] for r in submitted})==4
             assert {int(r['request']) for r in submitted}==set(range(1,801))
@@ -35,7 +42,7 @@ for mode in ('normal','rotate','pressure','disabled','encoding','off'):
             assert all(p.stat().st_size<=2048 for p in files)
         elif mode=='pressure':
             assert len(submitted)+dropped==8000
-            if dropped: assert any(r['module']=='logging' and r['level']=='WARN' for r in records)
+            if dropped: assert any(r['class']=='Logger' and r['level']=='WARN' for r in records)
         elif mode=='encoding':
             assert len(records)==2 and 'tiếng Việt' in records[0]['message'] and '\ufffd' in records[0]['message']
             assert records[1]['message'].endswith('[truncated]') and '\ufffd' in records[1]['message']
