@@ -1,5 +1,6 @@
 #pragma once
 #include "IServiceB.h"
+#include "IServiceBListener.h"
 #include "Binder.h"
 
 namespace demo::b {
@@ -14,14 +15,11 @@ enum class Operation : ipc::OperationId {
     CallPeer = 6
 };
 inline constexpr ipc::OperationId changed = 1;
-struct Event {
-    std::uint64_t subscription;
-    std::int32_t value;
-};
 class Proxy final : public ipc::rpc::ServiceProxy<IService> {
   public:
     using ServiceProxy::ServiceProxy;
-    void onChanged(std::function<void(Event)>) const;
+    std::uint64_t registerListener(const std::shared_ptr<IServiceBListener>&);
+    bool unregisterListener(std::uint64_t token);
     std::int32_t add(std::int32_t, std::int32_t) override;
     std::int32_t set(std::int32_t) override;
     std::uint64_t subscribe() override;

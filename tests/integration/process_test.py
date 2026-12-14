@@ -55,6 +55,16 @@ try:
     finish(client)
     print('PASS three-process API, reverse API, event -> Handler/Looper, unsubscribe')
 
+    graceful = start('service_a', port, '--linger', 'graceful')
+    wait_line(graceful, 'SUBSCRIBED ')
+    graceful.send_signal(signal.SIGTERM)
+    wait_line(graceful, 'PASS service_a ')
+    finish(graceful)
+    probe = start('service_a', port, '--count', 'after-graceful')
+    assert wait_line(probe, 'COUNT ') == 'COUNT 0'
+    finish(probe)
+    print('PASS listener unregister and Looper shutdown on SIGTERM')
+
     observer = start('service_a', port, '--linger', 'observer')
     wait_line(observer, 'SUBSCRIBED ')
     observer.kill()
@@ -102,6 +112,14 @@ try:
     expected={'Driver','Endpoint','Stub','TcpConnection','TcpListener','Looper','ServiceB'}
     classes={record['class'] for record in records}
     assert expected<=classes, expected-classes
+    for proc in (client, graceful, again):
+        local = [r for r in records if r['pid'] == proc.pid]
+        loop = {r['tid'] for r in local if r['class'] == 'Looper' and r['message'] == 'Loop started'}
+        handled = [r for r in local if r['class'] == 'ValueHandler']
+        assert len(loop) == 1 and {r['tid'] for r in handled} == loop, handled
+        assert {r['message'] for r in handled} == {'Handled value=99', 'Handled value=42'}, handled
+    assert not any(r['class'] == 'Looper' and r['service'] == 'service_b' for r in records)
+    print('PASS ping and change handlers share Service A Looper, B uses no Looper')
     correlations={}
     for record in records:
         if record.get('request','0')!='0' and record.get('caller','0')!='0':

@@ -297,20 +297,22 @@ void subscriptionOwnershipAndProviderFailure() {
     check(rejected, "Binder accepted a service with the wrong API");
     auto first = Binder(a).getService<demo::b::Api>("b");
     auto second = Binder(c).getService<demo::b::Api>("b");
-    auto changed = std::make_shared<std::promise<demo::b::Event>>();
-    auto received = changed->get_future();
-    first.onChanged([changed](demo::b::Event event) { changed->set_value(event); });
-    const auto token = first.subscribe();
+    struct Listener final : demo::b::IServiceBListener {
+        std::promise<demo::b::Event> changed;
+        void onChanged(demo::b::Event event) override { changed.set_value(event); }
+    };
+    auto listener = std::make_shared<Listener>();
+    auto received = listener->changed.get_future();
+    const auto token = first.registerListener(listener);
     check(first.set(-17) == -17, "set failed");
     check(received.wait_for(3s) == std::future_status::ready, "typed event not delivered");
     const auto event = received.get();
     check(event.subscription == token && event.value == -17, "incorrect event payload");
-    first.onChanged({});
     check(first.subscribe() == token && first.subscriberCount() == 1,
           "duplicate subscription leaked");
     check(!second.unsubscribe(token) && first.subscriberCount() == 1,
           "other client removed subscription");
-    check(first.unsubscribe(token) && first.subscriberCount() == 0, "owner could not unsubscribe");
+    check(first.unregisterListener(token) && first.subscriberCount() == 0, "owner could not unsubscribe");
     second.subscribe();
     c.stop();
     const auto deadline = std::chrono::steady_clock::now() + 3s;

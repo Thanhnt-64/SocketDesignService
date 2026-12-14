@@ -159,15 +159,10 @@ void Process::stop() {
     signals_.cancel(ignored);
     endpoint_->close();
     // Same strand as close: no new invocations after this barrier. Keep I/O
-    // running until in-flight business calls and Handler callbacks return.
+    // running until in-flight RPC calls and event callbacks return.
     endpoint_->clearEventHandler().get().value();
     business_.join();
     clearEvents();
-    if (loop_.joinable()) {
-        looper_.quit();
-        loop_.join();
-    }
-    handlers_.clear();
     work_.reset();
     workers_.join();
 }

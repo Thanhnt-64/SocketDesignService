@@ -32,14 +32,24 @@ Event Codec::event(const ipc::Bytes& bytes) {
 bool Api::sendChanged(ipc::rpc::Binder binder, ipc::EndpointId peer, Event event) {
     return binder.notify<Api>(peer, changed, Codec::event(event));
 }
-void Proxy::onChanged(std::function<void(Event)> callback) const {
-    if (!callback) {
-        listen(changed, {});
-        return;
-    }
-    listen(changed, [callback = std::move(callback)](const ipc::Bytes& bytes) {
-        callback(Codec::event(bytes));
+std::uint64_t Proxy::registerListener(const std::shared_ptr<IServiceBListener>& listener) {
+    if (!listener)
+        throw std::invalid_argument("null Service B listener");
+    // Install the local route first: an event can precede the subscribe reply.
+    listen(changed, [weak = std::weak_ptr<IServiceBListener>(listener)](const ipc::Bytes& bytes) {
+        if (auto target = weak.lock())
+            target->onChanged(Codec::event(bytes));
     });
+    try {
+        return subscribe();
+    } catch (...) {
+        listen(changed, {});
+        throw;
+    }
+}
+bool Proxy::unregisterListener(std::uint64_t token) {
+    listen(changed, {});
+    return unsubscribe(token);
 }
 std::int32_t Proxy::add(std::int32_t a, std::int32_t b) {
     auto bytes = Codec::integer(a);

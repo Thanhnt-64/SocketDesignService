@@ -52,20 +52,20 @@ return ipc::rpc::runService<demo::b::Api, demo::b::ServiceB>(argc, argv, "servic
 ```
 
 Framework tạo Process, gắn Stub, kết nối và đăng ký với Driver trước khi báo
-READY hoặc chạy callback của ứng dụng. Trong callback của A có thể viết:
+READY hoặc chạy callback của ứng dụng. Trong phương thức `ServiceA::run` có thể viết:
 
 ```cpp
-auto service = binder.getService<demo::b::Api>();
+auto service = binder_.getService<demo::b::Api>();
 demo::b::IService& api = service;
 auto sum = api.add(20, 22);
 ```
 
 Binder kiểm tra ID khi tra tên. B gọi ngược bằng
 `binder.getPeer<demo::a::Api>(peer).ping(value)` với ID do Driver xác thực.
-Binder, proxy và Handler chỉ dùng trong vòng đời Process. Mỗi bộ ba nguồn,
-service và operation có một callback. Gọi `service.onChanged({})` để bỏ callback
-cục bộ và `unsubscribe(token)` để hủy đăng ký phía B. Khi peer mất kết nối,
-framework gỡ callback của peer và báo cho service dọn dữ liệu nghiệp vụ.
+Service A sở hữu Looper, luồng xử lý và hai Handler cho ping và sự kiện.
+`service.registerListener(listener_)` cài callback cục bộ và đăng ký với B qua Driver.
+`service.unregisterListener(token)` gỡ callback và hủy subscription.
+Xem [vòng đời component trong service](docs/architecture/service-lifecycle.md).
 
 `binder.unpublish<demo::b::Api>()` gỡ tên ở Driver và gỡ Stub cục bộ.
 Có thể dùng `binder.publish<demo::b::Api>(port, implementation)` để đăng ký

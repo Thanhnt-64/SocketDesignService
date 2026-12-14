@@ -8,7 +8,7 @@ namespace ipc::rpc {
 // implementation until shutdown, including while reverse calls are in flight.
 template<class Api, class Implementation>
 int runService(int argc, char** argv, const char* label, const char* name = Api::name,
-               std::function<void(Binder)> run = {}) {
+               std::function<void(Implementation&)> run = {}) {
     try {
         ipc::log::Config config;
         config.service = label;
@@ -19,10 +19,10 @@ int runService(int argc, char** argv, const char* label, const char* name = Api:
             throw std::invalid_argument("invalid port");
         Process process;
         Binder binder(process);
-        binder.publish<Api>(static_cast<unsigned short>(port),
-                            Implementation::create(binder), name);
+        auto service = Implementation::create(binder);
+        binder.publish<Api>(static_cast<unsigned short>(port), service, name);
         if (run)
-            run(binder);
+            run(*service);
         else {
             std::cout << "READY " << label << ' ' << process.identity() << std::endl;
             process.waitForSignal();

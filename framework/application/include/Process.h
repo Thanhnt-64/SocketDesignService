@@ -1,11 +1,8 @@
 #pragma once
 #include "Proxy.h"
-#include "Looper.h"
-#include <thread>
 #include <map>
 #include <tuple>
 #include <csignal>
-#include "Handler.h"
 
 namespace ipc::rpc {
 // One Driver session per process. Lifecycle operations belong to the owner thread.
@@ -41,18 +38,6 @@ class Process final {
     void unlinkToDeath(EndpointId, DeathToken);
     void clearEvents();
 
-    // Handler messages contain raw targets. Retain them until the loop has joined.
-    template<class T, class... Args>
-    std::shared_ptr<T> makeHandler(Args&&... args) {
-        if (stopped_)
-            throw std::logic_error("Process stopped");
-        auto handler = std::make_shared<T>(looper_, std::forward<Args>(args)...);
-        handlers_.push_back(handler);
-        if (!loop_.joinable())
-            loop_ = std::thread([this] { looper_.loop(); });
-        return handler;
-    }
-
   private:
     void registerService(ServiceId, const std::string& name);
     void dispatch(const ProtocolMessage&);
@@ -73,9 +58,6 @@ class Process final {
     unsigned short port_ = 0;
     bool started_ = false;
     asio::thread_pool workers_{2};
-    Looper looper_;
-    std::vector<std::shared_ptr<Handler>> handlers_;
-    std::thread loop_;
     std::atomic<bool> stopped_{false};
 };
 } // namespace ipc::rpc

@@ -124,10 +124,6 @@ class Binder final {
     void onDisconnect(std::function<void(EndpointId)> handler) const {
         process_.onDisconnect(std::move(handler));
     }
-    template<class T, class... Args>
-    std::shared_ptr<T> makeHandler(Args&&... args) const {
-        return process_.makeHandler<T>(std::forward<Args>(args)...);
-    }
     void waitForSignal() const { process_.waitForSignal(); }
 
   private:
