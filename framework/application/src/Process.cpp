@@ -23,6 +23,7 @@ void Process::bind(ServiceId id, std::shared_ptr<IService> service) {
 void Process::start(unsigned short port, ServiceId id, const std::string& name) {
     if (stopped_ || started_)
         throw std::logic_error("Process is single-use");
+    port_ = port;
     started_ = true;
     signals_.async_wait([this](asio::error_code ec, int) {
         if (!ec)
@@ -32,8 +33,31 @@ void Process::start(unsigned short port, ServiceId id, const std::string& name) 
                                [this](const ProtocolMessage& event) { dispatch(event); })
         .get().value();
     endpoint_->connect({asio::ip::address_v4::loopback(), port}).get().value();
+    registerService(id, name);
+}
+void Process::registerService(ServiceId id, const std::string& name) {
     remote({0, 0}).call(static_cast<OperationId>(DriverOperation::Register),
                         ControlCodec::encodeRegistration({id, name}));
+}
+void Process::publish(unsigned short port, ServiceId id, const std::string& name,
+                      std::shared_ptr<IService> service) {
+    if (started_ && port != port_)
+        throw std::invalid_argument("cannot change Driver on a live session");
+    bind(id, std::move(service));
+    try {
+        if (!started_)
+            start(port, id, name);
+        else
+            registerService(id, name);
+    } catch (...) {
+        endpoint_->unbind(id).get().value();
+        throw;
+    }
+}
+void Process::unregisterService(ServiceId id) {
+    remote({0, 0}).call(static_cast<OperationId>(DriverOperation::Unregister),
+                        ControlCodec::encodeServiceId(id));
+    endpoint_->unbind(id).get().value();
 }
 ServiceAddress Process::resolve(const std::string& name) const {
     return ControlCodec::decodeAddress(
@@ -62,6 +86,20 @@ void Process::listen(EndpointId peer, ServiceId service, OperationId operation,
     else
         listeners_.erase(key);
 }
+Process::DeathToken Process::linkToDeath(EndpointId peer, std::function<void()> callback) {
+    if (!callback)
+        throw std::invalid_argument("missing death callback");
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto token = nextDeath_++;
+    deaths_[peer].emplace(token, std::move(callback));
+    return token;
+}
+void Process::unlinkToDeath(EndpointId peer, DeathToken token) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = deaths_.find(peer);
+    if (it != deaths_.end() && it->second.erase(token) && it->second.empty())
+        deaths_.erase(it);
+}
 void Process::dispatch(const ProtocolMessage& event) {
     // Snapshot callbacks before entering application code. A callback may
     // register another listener or make a synchronous reverse RPC.
@@ -70,10 +108,20 @@ void Process::dispatch(const ProtocolMessage& event) {
         const auto peer = ControlCodec::decodeEndpoint(event.payload);
         std::unique_lock<std::mutex> lock(mutex_);
         auto handler = disconnected_;
+        auto callbacks = deaths_.extract(peer);
         auto it = listeners_.lower_bound({peer, 0, 0});
         while (it != listeners_.end() && std::get<0>(it->first) == peer)
             it = listeners_.erase(it);
         lock.unlock();
+        if (callbacks) {
+            for (auto& entry : callbacks.mapped()) {
+                try {
+                    entry.second();
+                } catch (...) {
+                    // One observer must not prevent cleanup for the others.
+                }
+            }
+        }
         if (handler)
             handler(peer);
         return;
@@ -94,6 +142,7 @@ void Process::dispatch(const ProtocolMessage& event) {
 void Process::clearEvents() {
     std::lock_guard<std::mutex> lock(mutex_);
     listeners_.clear();
+    deaths_.clear();
     disconnected_ = {};
     fallback_ = {};
 }

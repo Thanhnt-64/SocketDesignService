@@ -6,6 +6,12 @@ namespace ipc::rpc {
 // resolved address, even if a provider later re-registers under the same name.
 class Remote final {
   public:
+    Process::DeathToken linkToDeath(std::function<void()> handler) const {
+        return process_.linkToDeath(address_.endpoint, std::move(handler));
+    }
+    void unlinkToDeath(Process::DeathToken token) const {
+        process_.unlinkToDeath(address_.endpoint, token);
+    }
     Bytes call(OperationId op, Bytes payload) const {
         return process_.remote(address_).call(op, std::move(payload));
     }
@@ -20,6 +26,41 @@ class Remote final {
     ServiceAddress address_;
 };
 
+// A typed proxy exposes the same business methods as its implementation.
+template<class Interface>
+class ServiceProxy : public Interface {
+  public:
+    explicit ServiceProxy(Remote remote) : remote_(std::move(remote)) {}
+    Process::DeathToken linkToDeath(std::function<void()> handler) const {
+        return remote_.linkToDeath(std::move(handler));
+    }
+    void unlinkToDeath(Process::DeathToken token) const {
+        remote_.unlinkToDeath(token);
+    }
+
+  protected:
+    template<class Operation>
+    Bytes transact(Operation op, Bytes payload = {}) const {
+        return remote_.call(static_cast<OperationId>(op), std::move(payload));
+    }
+    void listen(OperationId op, std::function<void(const Bytes&)> handler) const {
+        remote_.listen(op, std::move(handler));
+    }
+
+  private:
+    Remote remote_;
+};
+
+// Only the framework can install the caller for a synchronous Stub dispatch.
+class CallingContext final {
+    template<class> friend class ServiceStub;
+    friend class Binder;
+    inline static thread_local EndpointId caller_ = 0;
+    const EndpointId previous_ = caller_;
+    explicit CallingContext(EndpointId caller) { caller_ = caller; }
+    ~CallingContext() { caller_ = previous_; }
+};
+
 template<class Interface>
 class ServiceStub : public IService {
   public:
@@ -30,6 +71,13 @@ class ServiceStub : public IService {
 
   protected:
     const std::shared_ptr<Interface> service_;
+    virtual Reply onTransact(OperationId, const Bytes&) = 0;
+
+  private:
+    Reply invoke(OperationId op, const Bytes& payload, const Context& context) final {
+        CallingContext scope(context.caller);
+        return onTransact(op, payload);
+    }
 };
 
 // Lightweight handle to a single process. It has no socket of its own.
@@ -41,8 +89,18 @@ class Binder final {
     template<class Api>
     void publish(unsigned short port, std::shared_ptr<typename Api::Interface> implementation,
                  const std::string& name = Api::name) const {
-        process_.bind(Api::id, std::make_shared<typename Api::Stub>(std::move(implementation)));
-        process_.start(port, Api::id, name);
+        process_.publish(port, Api::id, name,
+                         std::make_shared<typename Api::Stub>(std::move(implementation)));
+    }
+
+    template<class Api>
+    void unpublish() const {
+        process_.unregisterService(Api::id);
+    }
+    static EndpointId callingPeer() {
+        if (!CallingContext::caller_)
+            throw std::logic_error("no active Binder transaction");
+        return CallingContext::caller_;
     }
 
     template<class Api>

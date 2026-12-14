@@ -1,12 +1,16 @@
 #define IPC_LOG_CLASS "ServiceB"
 #include "ServiceB.h"
+#include "ServiceBApi.h"
 #include "ServiceAApi.h"
 #include "Log.h"
 #include <limits>
 namespace demo::b {
 std::shared_ptr<ServiceB> ServiceB::create(ipc::rpc::Binder binder) {
     auto service = std::shared_ptr<ServiceB>(new ServiceB(binder));
-    binder.onDisconnect([service](ipc::EndpointId peer) { service->peerDisconnected(peer); });
+    binder.onDisconnect([weak = std::weak_ptr<ServiceB>(service)](ipc::EndpointId peer) {
+        if (auto owner = weak.lock())
+            owner->peerDisconnected(peer);
+    });
     return service;
 }
 std::int32_t ServiceB::add(std::int32_t a, std::int32_t b) {
@@ -30,7 +34,8 @@ std::int32_t ServiceB::set(std::int32_t value) {
     }
     return value;
 }
-std::uint64_t ServiceB::subscribe(ipc::EndpointId peer) {
+std::uint64_t ServiceB::subscribe() {
+    const auto peer = ipc::rpc::Binder::callingPeer();
     std::lock_guard<std::mutex> lock(mutex_);
     auto found = subscribers_.find(peer);
     if (found != subscribers_.end())
@@ -42,7 +47,8 @@ std::uint64_t ServiceB::subscribe(ipc::EndpointId peer) {
     subscribers_.emplace(peer, id);
     return id;
 }
-bool ServiceB::unsubscribe(ipc::EndpointId peer, std::uint64_t id) {
+bool ServiceB::unsubscribe(std::uint64_t id) {
+    const auto peer = ipc::rpc::Binder::callingPeer();
     std::lock_guard<std::mutex> lock(mutex_);
     auto found = subscribers_.find(peer);
     if (found == subscribers_.end() || found->second != id)
@@ -60,7 +66,8 @@ void ServiceB::peerDisconnected(ipc::EndpointId peer) {
     IPC_LOG_INFO("Cleanup disconnected peer=" << peer);
     subscribers_.erase(peer);
 }
-std::int32_t ServiceB::callPeer(ipc::EndpointId peer, std::int32_t value) {
+std::int32_t ServiceB::callPeer(std::int32_t value) {
+    const auto peer = ipc::rpc::Binder::callingPeer();
     return binder_.getPeer<a::Api>(peer).ping(value);
 }
 } // namespace demo::b

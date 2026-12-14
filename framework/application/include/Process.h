@@ -19,6 +19,8 @@ class Process final {
 
     void bind(ServiceId, std::shared_ptr<IService>);
     void start(unsigned short port, ServiceId, const std::string& name);
+    void publish(unsigned short port, ServiceId, const std::string&, std::shared_ptr<IService>);
+    void unregisterService(ServiceId);
     void waitForSignal();
     // Request disconnection without waiting for running service methods.
     void disconnect() { endpoint_->close(); }
@@ -34,6 +36,9 @@ class Process final {
     void onEvent(Endpoint::EventHandler);
     void onDisconnect(std::function<void(EndpointId)>);
     void listen(EndpointId, ServiceId, OperationId, std::function<void(const Bytes&)>);
+    using DeathToken = std::uint64_t;
+    DeathToken linkToDeath(EndpointId, std::function<void()>);
+    void unlinkToDeath(EndpointId, DeathToken);
     void clearEvents();
 
     // Handler messages contain raw targets. Retain them until the loop has joined.
@@ -49,10 +54,14 @@ class Process final {
     }
 
   private:
+    void registerService(ServiceId, const std::string& name);
     void dispatch(const ProtocolMessage&);
     using EventKey = std::tuple<EndpointId, ServiceId, OperationId>;
     std::mutex mutex_;
     std::map<EventKey, std::function<void(const Bytes&)>> listeners_;
+    using DeathCallbacks = std::map<DeathToken, std::function<void()>>;
+    std::map<EndpointId, DeathCallbacks> deaths_;
+    DeathToken nextDeath_ = 1;
     Endpoint::EventHandler fallback_;
     std::function<void(EndpointId)> disconnected_;
     asio::io_context io_;
@@ -61,6 +70,7 @@ class Process final {
     Endpoint::Ptr endpoint_ = Endpoint::create(io_);
     asio::signal_set signals_{io_, SIGINT, SIGTERM};
     std::promise<void> signal_;
+    unsigned short port_ = 0;
     bool started_ = false;
     asio::thread_pool workers_{2};
     Looper looper_;

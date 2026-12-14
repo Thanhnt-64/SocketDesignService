@@ -247,6 +247,39 @@ void eventsAndBackpressure() {
     expect(slow->asyncCall({b.identity(), 2}, 1, {}), ErrorCode::Closed);
     stalled.poll(); // Inactive callbacks drain without accessing destroyed consumers.
 }
+void binderLifecycle() {
+    Network net;
+    Process client, server;
+    client.start(net.port(), 1, "client");
+    Binder binder(server);
+    auto implementation = demo::b::ServiceB::create(binder);
+    binder.publish<demo::b::Api>(net.port(), implementation);
+    auto proxy = Binder(client).getService<demo::b::Api>();
+    demo::b::IService& api = proxy;
+    check(api.add(-2, 5) == 3, "interface dispatch failed");
+    auto death = std::make_shared<std::promise<void>>();
+    auto observed = death->get_future();
+    auto canceled = std::make_shared<std::atomic<bool>>(false);
+    auto token = proxy.linkToDeath([canceled] { *canceled = true; });
+    proxy.unlinkToDeath(token);
+    proxy.linkToDeath([death] { death->set_value(); });
+
+    binder.unpublish<demo::b::Api>();
+    bool missing = false;
+    try {
+        Binder(client).getService<demo::b::Api>();
+    } catch (const Error& error) {
+        missing = error.status() == Status::NotFound;
+    }
+    check(missing, "unpublished name still registered");
+    binder.publish<demo::b::Api>(net.port(), implementation);
+    check(api.add(11, 12) == 23, "failed to rebind Stub on same session");
+    check(observed.wait_for(0s) != std::future_status::ready, "unpublish reported peer death");
+    server.stop();
+    check(observed.wait_for(3s) == std::future_status::ready, "death notification missing");
+    client.stop();
+    check(!canceled->load(), "unlinked observer ran");
+}
 void subscriptionOwnershipAndProviderFailure() {
     Network net;
     Process a, b, c;
@@ -329,6 +362,8 @@ int main() {
         std::cout << "PASS route expiry and peer cleanup notifications\n";
         eventsAndBackpressure();
         std::cout << "PASS production event forwarding and bounded dispatch\n";
+        binderLifecycle();
+        std::cout << "PASS shared interface, unpublish, rebind and death notifications\n";
         subscriptionOwnershipAndProviderFailure();
         std::cout << "PASS service-owned subscription permissions/cleanup and in-flight provider "
                      "failure\n";

@@ -1,12 +1,12 @@
 #include "ServiceAApi.h"
+#include "IntegerCodec.h"
 
 namespace demo::a {
-std::int32_t Proxy::ping(std::int32_t value) const {
+std::int32_t Proxy::ping(std::int32_t value) {
     return ipc::IntegerCodec::integer(
-        proxy_.call(pingOperation, ipc::IntegerCodec::integer(value)));
+        transact(pingOperation, ipc::IntegerCodec::integer(value)));
 }
-ipc::rpc::Reply Stub::invoke(ipc::OperationId op, const ipc::Bytes& data,
-                             const ipc::rpc::Context&) {
+ipc::rpc::Reply Stub::onTransact(ipc::OperationId op, const ipc::Bytes& data) {
     if (op != pingOperation)
         return {ipc::Status::NotFound, {}};
     auto value = service_->ping(ipc::IntegerCodec::integer(data));

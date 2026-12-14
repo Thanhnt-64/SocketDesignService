@@ -11,7 +11,7 @@ framework/protocol/   Protocol V1, codec envelope/control payload
 framework/transport/  TcpConnection, TcpListener
 framework/rpc/        IService, Proxy, Stub, Endpoint, Result, Error
 framework/runtime/    Handler, Looper, MessageQueue
-framework/application/ Binder, Process, runService (libbinder.a)
+framework/application/ Binder, Process, runService
 driver/              Driver V1: sessions, registry, routing, disconnect
 services/service_a/   api/ cho Ping, implementation và Observer
 services/service_b/   api/ cho phép tính và sự kiện, implementation quản lý subscription
@@ -19,19 +19,30 @@ tests/               runtime, protocol, transport, rpc, driver, integration
 docs/                Architecture và các bản phác thảo lưu trữ
 ```
 
-`make all` build toàn bộ source C++ đang hoạt động thành các static library,
-Driver, service A/B và các test. Các phác thảo ADA/RemoteDiag trước đây chưa phải
+`make all` liên kết trực tiếp các file object để tạo Driver, service A/B và các test. Các phác thảo ADA/RemoteDiag trước đây chưa phải
 C++ hợp lệ được giữ nguyên nội dung dưới dạng text trong `docs/archive`; chúng
 không được coi là component đang chạy. Diagnostic tái hiện lỗi toolchain trong
 `docs/diagnostics` là chương trình tùy chọn, không thuộc test ứng dụng.
 
 ## Thêm service
 
-Mỗi tiến trình công bố một API. Trong `services/<tên>/api/`, khai báo `Api` với
-`id` duy nhất, `name` mặc định, `Interface`, `Stub` và `Proxy`. Stub kế thừa
-`ipc::rpc::ServiceStub<Interface>` để chuyển yêu cầu thành lời gọi C++. Proxy
-nhận `ipc::rpc::Remote` để gọi hàm và nhận sự kiện qua cùng phiên Driver.
-Giữ mã thao tác và cách mã hóa payload trong thư mục API.
+Trong `services/<tên>/api/`, định nghĩa interface C++ thuần như `IServiceB.h`.
+Proxy và implementation cùng triển khai interface này. Khi thêm phương thức mới,
+khai báo chữ ký một lần trong interface rồi dùng `override` ở hai phía.
+
+Trong `ServiceBApi.h`, `Api` gắn ID, tên mặc định, interface, Proxy và Stub với nhau.
+Ví dụ đường đi của `add(20, 22)`:
+
+1. Proxy kế thừa `ServiceProxy<IService>`, mã hóa hai số và gọi
+   `transact(Operation::Add, std::move(bytes))`.
+2. Framework gửi request đến Driver, Driver chuyển cho endpoint đã đăng ký.
+3. `ServiceStub<IService>` thiết lập ngữ cảnh người gọi. `Stub::onTransact`
+   giải mã payload, gọi `service_->add(a, b)` và trả về `Reply`.
+4. Framework chuyển phản hồi qua Driver. Proxy giải mã kết quả cho bên gọi.
+
+`Binder::callingPeer()` chỉ hợp lệ trong lúc xử lý đồng bộ lời gọi Stub trên
+luồng hiện tại. ID xuất phát từ Driver. Nếu cần chuyển việc sang luồng khác,
+hãy lấy ID trước khi chuyển việc.
 
 Đặt implementation trong `include/` và `src/`. Hàm `create(Binder)` trả về
 `shared_ptr` tới implementation. Ví dụ khởi chạy B trong `main`:
@@ -45,7 +56,8 @@ READY hoặc chạy callback của ứng dụng. Trong callback của A có th�
 
 ```cpp
 auto service = binder.getService<demo::b::Api>();
-auto sum = service.add(20, 22);
+demo::b::IService& api = service;
+auto sum = api.add(20, 22);
 ```
 
 Binder kiểm tra ID khi tra tên. B gọi ngược bằng
@@ -55,9 +67,16 @@ service và operation có một callback. Gọi `service.onChanged({})` để b�
 cục bộ và `unsubscribe(token)` để hủy đăng ký phía B. Khi peer mất kết nối,
 framework gỡ callback của peer và báo cho service dọn dữ liệu nghiệp vụ.
 
+`binder.unpublish<demo::b::Api>()` gỡ tên ở Driver và gỡ Stub cục bộ.
+Có thể dùng `binder.publish<demo::b::Api>(port, implementation)` để đăng ký
+lại trên cùng phiên. `proxy.linkToDeath(callback)` trả về token để hủy bằng
+`proxy.unlinkToDeath(token)`. Callback chạy khi nhận thông báo mất kết nối
+của endpoint từ Driver, kể cả khi endpoint đó phục vụ nhiều API.
+Việc gỡ một tên riêng lẻ không kích hoạt callback này.
+
 Thêm tên vào `SERVICES` và khai báo `<tên>_APIS` trong Makefile, gồm API của
-chính service và các API cần gọi. Mỗi API được đóng gói thành
-`lib<tên>_api.a`. Mỗi chương trình chỉ biên dịch implementation của mình.
+chính service và các API cần gọi. Makefile liên kết các object API được khai báo
+với implementation riêng của service. Target `libs` biên dịch các object dùng chung.
 
 ## Build và test
 

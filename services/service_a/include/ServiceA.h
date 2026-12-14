@@ -1,5 +1,5 @@
 #pragma once
-#include "ServiceAApi.h"
+#include "IServiceA.h"
 #include "Binder.h"
 
 namespace demo::a {

@@ -1,6 +1,7 @@
 #define IPC_LOG_SERVICE "service_a"
 #include "Application.h"
 #include "ServiceA.h"
+#include "ServiceAApi.h"
 
 int main(int argc, char** argv) {
     const auto mode = argc > 2 ? std::string(argv[2]) : "--test";

@@ -1,6 +1,4 @@
-#define IPC_LOG_CLASS "Stub"
 #include "ServiceBApi.h"
-#include "Log.h"
 #include "IntegerCodec.h"
 namespace demo::b {
 namespace {
@@ -36,10 +34,10 @@ bool Api::sendChanged(ipc::rpc::Binder binder, ipc::EndpointId peer, Event event
 }
 void Proxy::onChanged(std::function<void(Event)> callback) const {
     if (!callback) {
-        proxy_.listen(changed, {});
+        listen(changed, {});
         return;
     }
-    proxy_.listen(changed, [callback = std::move(callback)](const ipc::Bytes& bytes) {
+    listen(changed, [callback = std::move(callback)](const ipc::Bytes& bytes) {
         callback(Codec::event(bytes));
     });
 }
@@ -47,37 +45,24 @@ std::int32_t Proxy::add(std::int32_t a, std::int32_t b) {
     auto bytes = Codec::integer(a);
     auto second = Codec::integer(b);
     bytes.insert(bytes.end(), second.begin(), second.end());
-    return Codec::integer(
-        proxy_.call(static_cast<ipc::OperationId>(Operation::Add), std::move(bytes)));
+    return Codec::integer(transact(Operation::Add, std::move(bytes)));
 }
 std::int32_t Proxy::set(std::int32_t value) {
-    return Codec::integer(
-        proxy_.call(static_cast<ipc::OperationId>(Operation::Set), Codec::integer(value)));
+    return Codec::integer(transact(Operation::Set, Codec::integer(value)));
 }
 std::uint64_t Proxy::subscribe() {
-    return Codec::token(proxy_.call(static_cast<ipc::OperationId>(Operation::Subscribe), {}));
+    return Codec::token(transact(Operation::Subscribe));
 }
 bool Proxy::unsubscribe(std::uint64_t id) {
-    return Codec::integer(proxy_.call(static_cast<ipc::OperationId>(Operation::Unsubscribe),
-                                      Codec::token(id))) != 0;
+    return Codec::integer(transact(Operation::Unsubscribe, Codec::token(id))) != 0;
 }
 std::int32_t Proxy::subscriberCount() {
-    return Codec::integer(proxy_.call(static_cast<ipc::OperationId>(Operation::Count), {}));
+    return Codec::integer(transact(Operation::Count));
 }
 std::int32_t Proxy::callPeer(std::int32_t value) {
-    return Codec::integer(
-        proxy_.call(static_cast<ipc::OperationId>(Operation::CallPeer), Codec::integer(value)));
+    return Codec::integer(transact(Operation::CallPeer, Codec::integer(value)));
 }
-ipc::rpc::Reply Stub::invoke(ipc::OperationId operation,
-                             const ipc::Bytes& payload,
-                             const ipc::rpc::Context& context) {
-    const ipc::log::Trace trace{context.caller,
-                                context.request,
-                                context.caller,
-                                context.callee,
-                                context.service,
-                                operation};
-    IPC_LOG_DEBUG_CTX(trace, "Invoke operation=" << operation);
+ipc::rpc::Reply Stub::onTransact(ipc::OperationId operation, const ipc::Bytes& payload) {
     switch (static_cast<Operation>(operation)) {
     case Operation::Add:
         if (payload.size() != 8)
@@ -91,17 +76,17 @@ ipc::rpc::Reply Stub::invoke(ipc::OperationId operation,
     case Operation::Subscribe:
         if (!payload.empty())
             throw std::invalid_argument("subscribe takes no arguments");
-        return {ipc::Status::Ok, Codec::token(service_->subscribe(context.caller))};
+        return {ipc::Status::Ok, Codec::token(service_->subscribe())};
     case Operation::Unsubscribe:
         return {ipc::Status::Ok,
-                Codec::integer(service_->unsubscribe(context.caller, Codec::token(payload)))};
+                Codec::integer(service_->unsubscribe(Codec::token(payload)))};
     case Operation::Count:
         if (!payload.empty())
             throw std::invalid_argument("count takes no arguments");
         return {ipc::Status::Ok, Codec::integer(service_->subscriberCount())};
     case Operation::CallPeer:
         return {ipc::Status::Ok,
-                Codec::integer(service_->callPeer(context.caller, Codec::integer(payload)))};
+                Codec::integer(service_->callPeer(Codec::integer(payload)))};
     default:
         return {ipc::Status::NotFound, {}};
     }
