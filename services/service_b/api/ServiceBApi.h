@@ -1,29 +1,21 @@
 #pragma once
-#include "Proxy.h"
+#include "Binder.h"
 
-namespace demo {
-inline constexpr ipc::ServiceId serviceA = 1, serviceB = 2;
+namespace demo::b {
+inline constexpr ipc::ServiceId serviceB = 2;
+inline constexpr auto name = "demo.b";
 enum class Operation : ipc::OperationId {
     Add = 1,
     Set = 2,
     Subscribe = 3,
     Unsubscribe = 4,
     Count = 5,
-    CallPeer = 6,
-    Ping = 7
+    CallPeer = 6
 };
 inline constexpr ipc::OperationId changed = 1;
 struct Event {
     std::uint64_t subscription;
     std::int32_t value;
-};
-struct Codec {
-    static ipc::Bytes integer(std::int32_t);
-    static std::int32_t integer(const ipc::Bytes&);
-    static ipc::Bytes token(std::uint64_t);
-    static std::uint64_t token(const ipc::Bytes&);
-    static ipc::Bytes event(Event);
-    static Event event(const ipc::Bytes&);
 };
 // Provider contract. Caller identity for subscription is supplied by trusted RPC Context.
 class IService {
@@ -38,9 +30,8 @@ class IService {
 };
 class Proxy {
   public:
-    Proxy(ipc::rpc::Endpoint::Ptr endpoint, ipc::ServiceAddress address)
-        : proxy_(std::move(endpoint), address) {
-    }
+    explicit Proxy(ipc::rpc::Remote remote) : proxy_(std::move(remote)) {}
+    void onChanged(std::function<void(Event)>) const;
     std::int32_t add(std::int32_t, std::int32_t);
     std::int32_t set(std::int32_t);
     std::uint64_t subscribe();
@@ -49,17 +40,20 @@ class Proxy {
     std::int32_t callPeer(std::int32_t);
 
   private:
-    ipc::rpc::Proxy proxy_;
+    ipc::rpc::Remote proxy_;
 };
-class Stub final : public ipc::rpc::IService {
+class Stub final : public ipc::rpc::ServiceStub<demo::b::IService> {
   public:
-    explicit Stub(std::shared_ptr<demo::IService> service) : service_(std::move(service)) {
-        if (!service_)
-            throw std::invalid_argument("null service");
-    }
+    using ServiceStub::ServiceStub;
     ipc::rpc::Reply invoke(ipc::OperationId, const ipc::Bytes&, const ipc::rpc::Context&) override;
-
-  private:
-    std::shared_ptr<demo::IService> service_;
 };
-} // namespace demo
+
+struct Api {
+    static constexpr auto id = serviceB;
+    static constexpr auto name = demo::b::name;
+    static bool sendChanged(ipc::rpc::Binder, ipc::EndpointId, Event);
+    using Interface = IService;
+    using Proxy = demo::b::Proxy;
+    using Stub = demo::b::Stub;
+};
+} // namespace demo::b

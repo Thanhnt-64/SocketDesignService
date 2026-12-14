@@ -1,8 +1,14 @@
 #define IPC_LOG_CLASS "ServiceB"
 #include "ServiceB.h"
+#include "ServiceAApi.h"
 #include "Log.h"
 #include <limits>
-namespace demo {
+namespace demo::b {
+std::shared_ptr<ServiceB> ServiceB::create(ipc::rpc::Binder binder) {
+    auto service = std::shared_ptr<ServiceB>(new ServiceB(binder));
+    binder.onDisconnect([service](ipc::EndpointId peer) { service->peerDisconnected(peer); });
+    return service;
+}
 std::int32_t ServiceB::add(std::int32_t a, std::int32_t b) {
     IPC_LOG_DEBUG("API add a=" << a << " b=" << b);
     const auto sum = std::int64_t(a) + b;
@@ -19,11 +25,7 @@ std::int32_t ServiceB::set(std::int32_t value) {
         peers = subscribers_;
     }
     for (const auto& peer : peers) {
-        auto result =
-            endpoint_
-                ->notify({peer.first, serviceB}, changed, Codec::event(Event{peer.second, value}))
-                .get();
-        if (!result.ok())
+        if (!Api::sendChanged(binder_, peer.first, {peer.second, value}))
             peerDisconnected(peer.first);
     }
     return value;
@@ -59,8 +61,6 @@ void ServiceB::peerDisconnected(ipc::EndpointId peer) {
     subscribers_.erase(peer);
 }
 std::int32_t ServiceB::callPeer(ipc::EndpointId peer, std::int32_t value) {
-    ipc::rpc::Proxy proxy(endpoint_, {peer, serviceA});
-    return Codec::integer(
-        proxy.call(static_cast<ipc::OperationId>(Operation::Ping), Codec::integer(value)));
+    return binder_.getPeer<a::Api>(peer).ping(value);
 }
-} // namespace demo
+} // namespace demo::b

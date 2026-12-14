@@ -23,7 +23,7 @@ wrapper `IClientService`/`IServerSocket` đã được thay thế; xem
 | `common/socket/driver/Driver.*` | `driver/include`, `driver/src` |
 | `common/socket/driver/main.cpp` | `examples/driver_demo/main.cpp` |
 | `common/socket/ServiceA/Service` | `services/service_a/` |
-| `common/socket/ServiceB` proxy/interface headers | `interfaces/service_b/include/` |
+| `common/socket/ServiceB` proxy/interface headers | `services/service_b/api/` |
 | `common/socket/ServiceB/ServiceB.h` | `services/service_b/include/ServiceB.h` |
 | `service/ADA/interface` | `interfaces/ada/` |
 | `service/RemoteDiag/inteface` | `interfaces/remote_diag/` |

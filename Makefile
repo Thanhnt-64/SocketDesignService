@@ -1,11 +1,11 @@
 CXX ?= g++
 AR ?= ar
-ASIO_INCLUDE ?= /usr/include
+ASIO_INCLUDE ?= $(if $(wildcard .deps/asio/usr/include/asio.hpp),.deps/asio/usr/include,/usr/include)
 BUILD_DIR ?= build
 LOG_DIR ?= logs
 LOGVIEW_PORT ?= 8765
 PYTHON ?= python3
-CPPFLAGS += -DASIO_STANDALONE -Iframework/logging/include -I$(ASIO_INCLUDE) -Iframework/protocol/include -Iframework/transport/include -Iframework/rpc/include -Iframework/runtime/include -Idriver/include -Iinterfaces/service_b/include -Iservices/service_b/include -Iexamples/support
+CPPFLAGS += -DASIO_STANDALONE -Iframework/logging/include -I$(ASIO_INCLUDE) -Iframework/protocol/include -Iframework/transport/include -Iframework/rpc/include -Iframework/runtime/include -Idriver/include -Iframework/application/include
 CXXFLAGS ?= -std=c++17 -Wall -Wextra -O0 -g
 LDLIBS += -pthread
 
@@ -16,11 +16,16 @@ TRANSPORT_SRCS := $(wildcard framework/transport/src/*.cpp)
 RPC_SRCS := $(wildcard framework/rpc/src/*.cpp)
 RUNTIME_SRCS := $(wildcard framework/runtime/src/*.cpp)
 DRIVER_SRCS := driver/src/Driver.cpp
-DEMO_SRCS := interfaces/service_b/src/Service.cpp services/service_b/src/ServiceB.cpp
+APP_SRCS := $(wildcard framework/application/src/*.cpp)
+SERVICES := service_a service_b
+service_a_APIS := service_a service_b
+service_b_APIS := service_b service_a
+api_libs = $(addprefix $(BUILD_DIR)/lib,$(addsuffix _api.a,$(1)))
 obj = $(patsubst %.cpp,$(BUILD_DIR)/obj/%.o,$(1))
 CORE := $(BUILD_DIR)/librpc.a $(BUILD_DIR)/libtransport.a $(BUILD_DIR)/libprotocol.a
-ALL_LIBS := $(BUILD_DIR)/libdemo.a $(BUILD_DIR)/libdriver.a $(CORE) $(BUILD_DIR)/libruntime.a $(LOGGING_LIB)
-PROGRAMS := driver service_a service_b looper_demo looper_v1_test transport_test protocol_test rpc_test driver_test logging_test
+FRAMEWORK := $(BUILD_DIR)/libbinder.a $(CORE) $(BUILD_DIR)/libruntime.a $(LOGGING_LIB)
+ALL_LIBS := $(BUILD_DIR)/libdriver.a $(call api_libs,$(SERVICES)) $(FRAMEWORK)
+PROGRAMS := driver $(SERVICES) looper_demo looper_v1_test transport_test protocol_test rpc_test driver_test logging_test
 .PHONY: all libs driver services runtime transport protocol rpc test integration clean logview demo
 logview:
 	$(PYTHON) tools/logview.py serve "$(abspath $(LOG_DIR))" --port $(LOGVIEW_PORT)
@@ -29,7 +34,7 @@ demo:
 all: libs $(addprefix $(BUILD_DIR)/,$(PROGRAMS))
 libs: $(ALL_LIBS)
 driver: $(BUILD_DIR)/driver
-services: $(BUILD_DIR)/service_a $(BUILD_DIR)/service_b
+services: $(addprefix $(BUILD_DIR)/,$(SERVICES))
 runtime: $(BUILD_DIR)/looper_demo $(BUILD_DIR)/looper_v1_test
 transport: $(BUILD_DIR)/transport_test
 protocol: $(BUILD_DIR)/protocol_test
@@ -51,18 +56,26 @@ $(BUILD_DIR)/libruntime.a: $(call obj,$(RUNTIME_SRCS))
 	$(AR) rcs $@ $^
 $(BUILD_DIR)/libdriver.a: $(call obj,$(DRIVER_SRCS))
 	$(AR) rcs $@ $^
-$(BUILD_DIR)/libdemo.a: $(call obj,$(DEMO_SRCS))
+$(BUILD_DIR)/libbinder.a: $(call obj,$(APP_SRCS))
 	$(AR) rcs $@ $^
+# Only API headers cross service boundaries. Each executable owns its implementation.
+define service_rules
+$(BUILD_DIR)/obj/services/$(1)/api/%.o: CPPFLAGS += -Iservices/$(1)/api
+$(BUILD_DIR)/obj/services/$(1)/src/%.o: CPPFLAGS += -Iservices/$(1)/include $(foreach api,$($(1)_APIS),-Iservices/$(api)/api)
+$(BUILD_DIR)/lib$(1)_api.a: $(call obj,$(wildcard services/$(1)/api/*.cpp))
+	$$(AR) rcs $$@ $$^
+$(BUILD_DIR)/$(1): $(call obj,$(wildcard services/$(1)/src/*.cpp)) $(call api_libs,$($(1)_APIS)) $(FRAMEWORK)
+endef
+$(foreach service,$(SERVICES),$(eval $(call service_rules,$(service))))
 
+$(BUILD_DIR)/obj/tests/driver/driver_test.o: CPPFLAGS += -Iservices/service_b/include -Iservices/service_b/api
 $(BUILD_DIR)/driver: $(call obj,driver/src/main.cpp) $(BUILD_DIR)/libdriver.a $(CORE) $(LOGGING_LIB)
-$(BUILD_DIR)/service_a: $(call obj,services/service_a/src/main.cpp) $(ALL_LIBS)
-$(BUILD_DIR)/service_b: $(call obj,services/service_b/src/main.cpp) $(ALL_LIBS)
 $(BUILD_DIR)/looper_demo: $(call obj,examples/looper/main.cpp) $(BUILD_DIR)/libruntime.a $(LOGGING_LIB)
 $(BUILD_DIR)/looper_v1_test: $(call obj,tests/runtime/looper_v1_test.cpp) $(BUILD_DIR)/libruntime.a $(LOGGING_LIB)
 $(BUILD_DIR)/transport_test: $(call obj,tests/transport/transport_test.cpp) $(CORE) $(LOGGING_LIB)
 $(BUILD_DIR)/protocol_test: $(call obj,tests/protocol/protocol_test.cpp) $(BUILD_DIR)/libprotocol.a $(LOGGING_LIB)
 $(BUILD_DIR)/rpc_test: $(call obj,tests/rpc/rpc_test.cpp) $(CORE) $(LOGGING_LIB)
-$(BUILD_DIR)/driver_test: $(call obj,tests/driver/driver_test.cpp) $(ALL_LIBS)
+$(BUILD_DIR)/driver_test: $(call obj,tests/driver/driver_test.cpp services/service_b/src/ServiceB.cpp) $(ALL_LIBS)
 $(BUILD_DIR)/logging_test: $(call obj,tests/logging/logging_test.cpp tests/logging/metadata_source.cpp) $(LOGGING_LIB)
 $(addprefix $(BUILD_DIR)/,$(PROGRAMS)):
 	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@

@@ -11,11 +11,10 @@ framework/protocol/   Protocol V1, codec envelope/control payload
 framework/transport/  TcpConnection, TcpListener
 framework/rpc/        IService, Proxy, Stub, Endpoint, Result, Error
 framework/runtime/    Handler, Looper, MessageQueue
+framework/application/ Binder, Process, runService (libbinder.a)
 driver/              Driver V1: sessions, registry, routing, disconnect
-interfaces/service_b/ Typed demo Proxy/Stub và business payload codec
-services/service_a/   API client + reverse API stub + Handler event adapter
-services/service_b/   API implementation + subscription ownership
-examples/support/     Process lifecycle helper cho demo
+services/service_a/   api/ cho Ping, implementation và Observer
+services/service_b/   api/ cho phép tính và sự kiện, implementation quản lý subscription
 tests/               runtime, protocol, transport, rpc, driver, integration
 docs/                Architecture và các bản phác thảo lưu trữ
 ```
@@ -25,6 +24,40 @@ Driver, service A/B và các test. Các phác thảo ADA/RemoteDiag trước đ�
 C++ hợp lệ được giữ nguyên nội dung dưới dạng text trong `docs/archive`; chúng
 không được coi là component đang chạy. Diagnostic tái hiện lỗi toolchain trong
 `docs/diagnostics` là chương trình tùy chọn, không thuộc test ứng dụng.
+
+## Thêm service
+
+Mỗi tiến trình công bố một API. Trong `services/<tên>/api/`, khai báo `Api` với
+`id` duy nhất, `name` mặc định, `Interface`, `Stub` và `Proxy`. Stub kế thừa
+`ipc::rpc::ServiceStub<Interface>` để chuyển yêu cầu thành lời gọi C++. Proxy
+nhận `ipc::rpc::Remote` để gọi hàm và nhận sự kiện qua cùng phiên Driver.
+Giữ mã thao tác và cách mã hóa payload trong thư mục API.
+
+Đặt implementation trong `include/` và `src/`. Hàm `create(Binder)` trả về
+`shared_ptr` tới implementation. Ví dụ khởi chạy B trong `main`:
+
+```cpp
+return ipc::rpc::runService<demo::b::Api, demo::b::ServiceB>(argc, argv, "service_b");
+```
+
+Framework tạo Process, gắn Stub, kết nối và đăng ký với Driver trước khi báo
+READY hoặc chạy callback của ứng dụng. Trong callback của A có thể viết:
+
+```cpp
+auto service = binder.getService<demo::b::Api>();
+auto sum = service.add(20, 22);
+```
+
+Binder kiểm tra ID khi tra tên. B gọi ngược bằng
+`binder.getPeer<demo::a::Api>(peer).ping(value)` với ID do Driver xác thực.
+Binder, proxy và Handler chỉ dùng trong vòng đời Process. Mỗi bộ ba nguồn,
+service và operation có một callback. Gọi `service.onChanged({})` để bỏ callback
+cục bộ và `unsubscribe(token)` để hủy đăng ký phía B. Khi peer mất kết nối,
+framework gỡ callback của peer và báo cho service dọn dữ liệu nghiệp vụ.
+
+Thêm tên vào `SERVICES` và khai báo `<tên>_APIS` trong Makefile, gồm API của
+chính service và các API cần gọi. Mỗi API được đóng gói thành
+`lib<tên>_api.a`. Mỗi chương trình chỉ biên dịch implementation của mình.
 
 ## Build và test
 
@@ -36,11 +69,11 @@ make -j2 all ASIO_INCLUDE=/path/to/asio/include
 make test ASIO_INCLUDE=/path/to/asio/include
 ```
 
-Môi trường cloud hiện tại:
+Trên cloud, khi đã có Asio tại `.deps/asio/usr/include`:
 
 ```sh
-make -j2 all ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
-make test ASIO_INCLUDE=/workspace/.cloud-setup/deps/asio/asio/include
+make -j2 all
+make test
 ```
 
 Các target nhỏ: `libs`, `driver`, `services`, `runtime`, `protocol`, `transport`,

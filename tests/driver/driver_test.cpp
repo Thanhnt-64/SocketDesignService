@@ -1,6 +1,6 @@
 #include "Driver.h"
 #include "Process.h"
-#include "Service.h"
+#include "ServiceBApi.h"
 #include "ServiceB.h"
 #include <iostream>
 #include <thread>
@@ -64,10 +64,9 @@ struct Service final : IService {
         return {Status::NotFound, {}};
     }
 };
-std::shared_ptr<Service> bindService(demo::Process& process, ServiceId id) {
+std::shared_ptr<Service> bindService(Process& process, ServiceId id) {
     auto service = std::make_shared<Service>();
-    wait(process.endpoint->bind(id,
-                                std::make_shared<Stub>(service, process.business.get_executor())));
+    process.bind(id, service);
     return service;
 }
 ProtocolMessage read(asio::ip::tcp::socket& socket) {
@@ -85,13 +84,13 @@ void write(asio::ip::tcp::socket& socket, const ProtocolMessage& message) {
 }
 void registryAndRouting() {
     Network net;
-    demo::Process a, b;
+    Process a, b;
     bindService(b, 2);
-    demo::connect(a, net.port(), 1, "a");
-    demo::connect(b, net.port(), 2, "b");
-    const auto address = demo::resolve(a, "b");
-    check(address.endpoint == b.endpoint->identity() && address.service == 2, "resolve failed");
-    Proxy remote(a.endpoint, address), driver(a.endpoint, {0, 0});
+    a.start(net.port(), 1, "a");
+    b.start(net.port(), 2, "b");
+    const auto address = a.resolve("b");
+    check(address.endpoint == b.identity() && address.service == 2, "resolve failed");
+    auto remote = a.remote(address), driver = a.remote({0, 0});
     check(remote.call(1, {0, 255, 1}) == Bytes({0, 255, 1}), "production routing failed");
     expect(driver.asyncCall(static_cast<OperationId>(DriverOperation::Register),
                             ControlCodec::encodeRegistration({3, "b"})),
@@ -109,7 +108,7 @@ void registryAndRouting() {
     expect(driver.asyncCall(static_cast<OperationId>(DriverOperation::Register), {0}),
            ErrorCode::Remote,
            Status::InvalidRequest);
-    Proxy providerDriver(b.endpoint, {0, 0});
+    auto providerDriver = b.remote({0, 0});
     check(providerDriver
               .call(static_cast<OperationId>(DriverOperation::Unregister),
                     ControlCodec::encodeServiceId(2))
@@ -122,10 +121,10 @@ void registryAndRouting() {
 }
 void sourceAndResponseOwnership() {
     Network net;
-    demo::Process a, b;
+    Process a, b;
     auto service = bindService(b, 2);
-    demo::connect(a, net.port(), 1, "a");
-    demo::connect(b, net.port(), 2, "b");
+    a.start(net.port(), 1, "a");
+    b.start(net.port(), 2, "b");
     asio::io_context io;
     asio::ip::tcp::socket raw(io);
     raw.connect(net.driver->localEndpoint());
@@ -136,8 +135,8 @@ void sourceAndResponseOwnership() {
     write(raw, registration);
     const auto rawId = ControlCodec::decodeAddress(read(raw).payload).endpoint;
     ProtocolMessage request;
-    request.source = b.endpoint->identity();
-    request.destination = b.endpoint->identity();
+    request.source = b.identity();
+    request.destination = b.identity();
     request.service = 2;
     request.operation = 2;
     request.request = 2;
@@ -154,12 +153,12 @@ void sourceAndResponseOwnership() {
         }
     } release{gate};
     auto entered = service->entered.get_future();
-    auto pending = a.endpoint->asyncCall({b.endpoint->identity(), 2}, 3, {42});
+    auto pending = a.remote({b.identity(), 2}).asyncCall(3, {42});
     check(entered.wait_for(4s) == std::future_status::ready, "provider did not receive request");
     ProtocolMessage forged;
     forged.type = MessageType::Response;
-    forged.source = b.endpoint->identity();
-    forged.destination = a.endpoint->identity();
+    forged.source = b.identity();
+    forged.destination = a.identity();
     forged.service = 2;
     forged.operation = 3;
     forged.request = 2;
@@ -174,31 +173,27 @@ void peerFailureAndRouteExpiry() {
     DriverLimits limits;
     limits.routeTimeout = 30ms;
     Network net(limits);
-    demo::Process a, b;
+    Process a, b;
     bindService(b, 2);
-    demo::connect(a, net.port(), 1, "a");
-    demo::connect(b, net.port(), 2, "b");
-    expect(a.endpoint->asyncCall({b.endpoint->identity(), 2}, 4, {}, 2s),
+    a.start(net.port(), 1, "a");
+    b.start(net.port(), 2, "b");
+    expect(a.remote({b.identity(), 2}).asyncCall(4, {}, 2s),
            ErrorCode::Remote,
            Status::Unavailable);
     // Allow serialized business work to finish; Driver deadlines include service queue time.
     std::this_thread::sleep_for(150ms);
     // Normal requests still work after the delayed response expires at Driver.
-    check(wait(a.endpoint->asyncCall({b.endpoint->identity(), 2}, 1, {4})) == Bytes{4},
+    check(wait(a.remote({b.identity(), 2}).asyncCall(1, {4})) == Bytes{4},
           "expired route harmed subsequent request");
     auto gone = std::make_shared<std::promise<EndpointId>>();
     auto future = gone->get_future();
-    wait(a.endpoint->setEventHandler(
-        a.business.get_executor(), [gone](const ProtocolMessage& event) {
-            if (!event.source && !event.service &&
-                event.operation == static_cast<OperationId>(DriverOperation::PeerDisconnected))
-                gone->set_value(ControlCodec::decodeEndpoint(event.payload));
-        }));
-    const auto peer = b.endpoint->identity();
+    a.onDisconnect([gone](EndpointId id) { gone->set_value(id); });
+    a.onEvent([](const ProtocolMessage&) {}); // Must not replace disconnect handling.
+    const auto peer = b.identity();
     b.stop();
     check(future.wait_for(4s) == std::future_status::ready && future.get() == peer,
           "peer cleanup notification missing");
-    Proxy driver(a.endpoint, {0, 0});
+    auto driver = a.remote({0, 0});
     expect(driver.asyncCall(static_cast<OperationId>(DriverOperation::Resolve),
                             ControlCodec::encodeName("b")),
            ErrorCode::Remote,
@@ -206,23 +201,22 @@ void peerFailureAndRouteExpiry() {
 }
 void eventsAndBackpressure() {
     Network net;
-    demo::Process a, b;
+    Process a, b;
     bindService(b, 2);
-    demo::connect(a, net.port(), 1, "a");
-    demo::connect(b, net.port(), 2, "b");
+    a.start(net.port(), 1, "a");
+    b.start(net.port(), 2, "b");
     auto value = std::make_shared<std::promise<ProtocolMessage>>();
     auto future = value->get_future();
-    wait(a.endpoint->setEventHandler(a.business.get_executor(),
-                                     [value, provider = b.endpoint->identity()](const auto& event) {
-                                         if (event.source == provider && event.operation == 10)
-                                             value->set_value(event);
-                                     }));
-    wait(b.endpoint->notify({a.endpoint->identity(), 2}, 10, {0, 255, 3}));
+    a.onEvent([value, provider = b.identity()](const auto& event) {
+        if (event.source == provider && event.operation == 10)
+            value->set_value(event);
+    });
+    wait(b.notify({a.identity(), 2}, 10, {0, 255, 3}));
     check(future.wait_for(4s) == std::future_status::ready, "event not delivered");
     auto event = future.get();
-    check(event.source == b.endpoint->identity() && event.payload == Bytes({0, 255, 3}),
+    check(event.source == b.identity() && event.payload == Bytes({0, 255, 3}),
           "event identity/payload incorrect");
-    wait(a.endpoint->clearEventHandler());
+    a.clearEvents();
 
     asio::io_context io;
     auto work = asio::make_work_guard(io);
@@ -246,41 +240,46 @@ void eventsAndBackpressure() {
     control.call(static_cast<OperationId>(DriverOperation::Register),
                  ControlCodec::encodeRegistration({3, "slow"}));
     wait(slow->setEventHandler(stalled.get_executor(), [](const auto&) {}));
-    auto pending = slow->asyncCall({b.endpoint->identity(), 2}, 4, {}, 2s);
-    wait(b.endpoint->notify({slow->identity(), 2}, 10, {1}));
-    wait(b.endpoint->notify({slow->identity(), 2}, 10, {2}));
+    auto pending = slow->asyncCall({b.identity(), 2}, 4, {}, 2s);
+    wait(b.notify({slow->identity(), 2}, 10, {1}));
+    wait(b.notify({slow->identity(), 2}, 10, {2}));
     expect(std::move(pending), ErrorCode::ResourceLimit);
-    expect(slow->asyncCall({b.endpoint->identity(), 2}, 1, {}), ErrorCode::Closed);
+    expect(slow->asyncCall({b.identity(), 2}, 1, {}), ErrorCode::Closed);
     stalled.poll(); // Inactive callbacks drain without accessing destroyed consumers.
 }
 void subscriptionOwnershipAndProviderFailure() {
     Network net;
-    demo::Process a, b, c;
-    auto provider = std::make_shared<demo::ServiceB>(b.endpoint);
-    wait(b.endpoint->bind(
-        demo::serviceB,
-        std::make_shared<Stub>(std::make_shared<demo::Stub>(provider), b.business.get_executor())));
-    std::weak_ptr<demo::ServiceB> weak = provider;
-    wait(b.endpoint->setEventHandler(
-        b.business.get_executor(), [weak](const ProtocolMessage& event) {
-            if (!event.source && !event.service &&
-                event.operation == static_cast<OperationId>(DriverOperation::PeerDisconnected))
-                if (auto p = weak.lock())
-                    p->peerDisconnected(ControlCodec::decodeEndpoint(event.payload));
-        }));
-    demo::connect(a, net.port(), 1, "a");
-    demo::connect(b, net.port(), demo::serviceB, "b");
-    demo::connect(c, net.port(), 3, "c");
-    demo::Proxy first(a.endpoint, {b.endpoint->identity(), demo::serviceB});
-    demo::Proxy second(c.endpoint, {b.endpoint->identity(), demo::serviceB});
+    Process a, b, c;
+    auto provider = demo::b::ServiceB::create(Binder(b));
+
+    a.start(net.port(), 1, "a");
+    Binder(b).publish<demo::b::Api>(net.port(), provider, "b");
+    c.start(net.port(), 3, "c");
+    bool rejected = false;
+    try {
+        Binder(a).getService<demo::b::Api>("c");
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    check(rejected, "Binder accepted a service with the wrong API");
+    auto first = Binder(a).getService<demo::b::Api>("b");
+    auto second = Binder(c).getService<demo::b::Api>("b");
+    auto changed = std::make_shared<std::promise<demo::b::Event>>();
+    auto received = changed->get_future();
+    first.onChanged([changed](demo::b::Event event) { changed->set_value(event); });
     const auto token = first.subscribe();
+    check(first.set(-17) == -17, "set failed");
+    check(received.wait_for(3s) == std::future_status::ready, "typed event not delivered");
+    const auto event = received.get();
+    check(event.subscription == token && event.value == -17, "incorrect event payload");
+    first.onChanged({});
     check(first.subscribe() == token && first.subscriberCount() == 1,
           "duplicate subscription leaked");
     check(!second.unsubscribe(token) && first.subscriberCount() == 1,
           "other client removed subscription");
     check(first.unsubscribe(token) && first.subscriberCount() == 0, "owner could not unsubscribe");
     second.subscribe();
-    c.endpoint->close();
+    c.stop();
     const auto deadline = std::chrono::steady_clock::now() + 3s;
     while (first.subscriberCount() != 0) {
         check(std::chrono::steady_clock::now() < deadline, "service did not clean dead subscriber");
@@ -288,7 +287,7 @@ void subscriptionOwnershipAndProviderFailure() {
     }
 
     auto blocking = bindService(b, 9);
-    Proxy control(b.endpoint, {0, 0});
+    auto control = b.remote({0, 0});
     control.call(static_cast<OperationId>(DriverOperation::Register),
                  ControlCodec::encodeRegistration({9, "blocking"}));
     auto gate = std::make_shared<std::promise<void>>();
@@ -301,9 +300,9 @@ void subscriptionOwnershipAndProviderFailure() {
         }
     } release{gate};
     auto entered = blocking->entered.get_future();
-    auto pending = a.endpoint->asyncCall({b.endpoint->identity(), 9}, 3, {}, 2s);
+    auto pending = a.remote({b.identity(), 9}).asyncCall(3, {}, 2s);
     check(entered.wait_for(4s) == std::future_status::ready, "blocking provider never started");
-    b.endpoint->close();
+    b.disconnect();
     expect(std::move(pending), ErrorCode::Remote, Status::Unavailable);
     gate->set_value();
     release.gate.reset();
