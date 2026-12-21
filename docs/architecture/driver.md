@@ -5,6 +5,8 @@ Protocol V1 chung với service. Không gọi implementation nghiệp vụ và k
 payload API/event. State registry/session/routes được tuần tự hóa trên một strand;
 CLI chạy hai I/O threads, không tạo một thread cho mỗi client.
 
+Driver giữ owner khi trùng tên. Xem [chính sách retry và xử lý xung đột](recovery.md) phía client.
+
 ## Session và registry
 
 Mỗi accepted socket được cấp ID uint64 tăng đơn điệu; ID không tái sử dụng trong

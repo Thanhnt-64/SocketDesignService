@@ -19,6 +19,7 @@ class Process final {
     void publish(unsigned short port, ServiceId, const std::string&, std::shared_ptr<IService>);
     void unregisterService(ServiceId);
     void waitForSignal();
+    bool stopRequested() const { return stopped_ || signaled_; }
     // Request disconnection without waiting for running service methods.
     void disconnect() { endpoint_->close(); }
     void stop();
@@ -26,7 +27,7 @@ class Process final {
     ServiceAddress resolve(const std::string& name) const;
     Proxy remote(ServiceAddress address) const {
         if (stopped_)
-            throw std::logic_error("Process stopped");
+            throw Error(ErrorCode::Closed, "Process stopped");
         return Proxy(endpoint_, address);
     }
     std::future<Result<void>> notify(ServiceAddress, OperationId, Bytes);
@@ -54,6 +55,7 @@ class Process final {
     asio::thread_pool business_{2};
     Endpoint::Ptr endpoint_ = Endpoint::create(io_);
     asio::signal_set signals_{io_, SIGINT, SIGTERM};
+    std::atomic<bool> signaled_{false};
     std::promise<void> signal_;
     unsigned short port_ = 0;
     bool started_ = false;

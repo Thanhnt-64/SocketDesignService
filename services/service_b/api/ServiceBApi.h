@@ -18,14 +18,14 @@ inline constexpr ipc::OperationId changed = 1;
 class Proxy final : public ipc::rpc::ServiceProxy<IService> {
   public:
     using ServiceProxy::ServiceProxy;
-    std::uint64_t registerListener(const std::shared_ptr<IServiceBListener>&);
-    bool unregisterListener(std::uint64_t token);
-    std::int32_t add(std::int32_t, std::int32_t) override;
-    std::int32_t set(std::int32_t) override;
-    std::uint64_t subscribe() override;
-    bool unsubscribe(std::uint64_t) override;
-    std::int32_t subscriberCount() override;
-    std::int32_t callPeer(std::int32_t) override;
+    ipc::rpc::Result<std::uint64_t> registerListener(const std::shared_ptr<IServiceBListener>&);
+    ipc::rpc::Result<bool> unregisterListener(std::uint64_t token);
+    ipc::rpc::Result<std::int32_t> add(std::int32_t, std::int32_t) override;
+    ipc::rpc::Result<std::int32_t> set(std::int32_t) override;
+    ipc::rpc::Result<std::uint64_t> subscribe() override;
+    ipc::rpc::Result<bool> unsubscribe(std::uint64_t) override;
+    ipc::rpc::Result<std::int32_t> subscriberCount() override;
+    ipc::rpc::Result<std::int32_t> callPeer(std::int32_t) override;
 };
 
 class Stub final : public ipc::rpc::ServiceStub<demo::b::IService> {

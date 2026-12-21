@@ -255,29 +255,39 @@ void binderLifecycle() {
     auto implementation = demo::b::ServiceB::create(binder);
     binder.publish<demo::b::Api>(net.port(), implementation);
     auto proxy = Binder(client).getService<demo::b::Api>();
-    demo::b::IService& api = proxy;
-    check(api.add(-2, 5) == 3, "interface dispatch failed");
+    check(proxy != nullptr, "provider lookup failed");
+    demo::b::IService& api = *proxy;
+    auto negative = api.add(-2, 1);
+    check(negative.ok() && negative.value() == -1, "negative value confused with error");
+    auto overflow = api.add(INT32_MAX, 1);
+    check(!overflow.ok() && overflow.error()->code == ErrorCode::Remote &&
+              overflow.error()->status == Status::InvalidRequest, "lost overflow error");
+    check(api.add(-2, 5).value() == 3, "interface dispatch failed");
     auto death = std::make_shared<std::promise<void>>();
     auto observed = death->get_future();
     auto canceled = std::make_shared<std::atomic<bool>>(false);
-    auto token = proxy.linkToDeath([canceled] { *canceled = true; });
-    proxy.unlinkToDeath(token);
-    proxy.linkToDeath([death] { death->set_value(); });
+    auto token = proxy->linkToDeath([canceled] { *canceled = true; });
+    proxy->unlinkToDeath(token);
+    proxy->linkToDeath([death] { death->set_value(); });
 
     binder.unpublish<demo::b::Api>();
-    bool missing = false;
-    try {
-        Binder(client).getService<demo::b::Api>();
-    } catch (const Error& error) {
-        missing = error.status() == Status::NotFound;
-    }
-    check(missing, "unpublished name still registered");
+    check(!Binder(client).getService<demo::b::Api>(), "unpublished name still registered");
+    auto missing = Binder(client).tryGetService<demo::b::Api>();
+    check(!missing.ok() && missing.error()->code == ErrorCode::Remote &&
+              missing.error()->status == Status::NotFound, "lost discovery status");
+    auto stale = api.add(0, 0);
+    check(!stale.ok() && stale.error()->status == Status::NotFound, "stale proxy succeeded");
     binder.publish<demo::b::Api>(net.port(), implementation);
-    check(api.add(11, 12) == 23, "failed to rebind Stub on same session");
+    check(api.add(11, 12).value() == 23, "failed to rebind Stub on same session");
     check(observed.wait_for(0s) != std::future_status::ready, "unpublish reported peer death");
     server.stop();
     check(observed.wait_for(3s) == std::future_status::ready, "death notification missing");
     client.stop();
+    auto lookup = Binder(client).tryGetService<demo::b::Api>();
+    check(!lookup.ok() && lookup.error()->code == ErrorCode::Closed,
+          "closed lookup confused with missing provider");
+    auto closed = api.add(1, 2);
+    check(!closed.ok() && closed.error()->code == ErrorCode::Closed, "closed proxy succeeded");
     check(!canceled->load(), "unlinked observer ran");
 }
 void subscriptionOwnershipAndProviderFailure() {
@@ -288,35 +298,36 @@ void subscriptionOwnershipAndProviderFailure() {
     a.start(net.port(), 1, "a");
     Binder(b).publish<demo::b::Api>(net.port(), provider, "b");
     c.start(net.port(), 3, "c");
-    bool rejected = false;
-    try {
-        Binder(a).getService<demo::b::Api>("c");
-    } catch (const std::invalid_argument&) {
-        rejected = true;
-    }
-    check(rejected, "Binder accepted a service with the wrong API");
+    auto invalid = Binder(a).tryGetService<demo::b::Api>("invalid name");
+    check(!invalid.ok() && invalid.error()->code == ErrorCode::InvalidArgument,
+          "invalid name should not be retried");
+    auto wrong = Binder(a).tryGetService<demo::b::Api>("c");
+    check(!wrong.ok() && wrong.error()->code == ErrorCode::InvalidArgument,
+          "Binder accepted a service with the wrong API");
     auto first = Binder(a).getService<demo::b::Api>("b");
     auto second = Binder(c).getService<demo::b::Api>("b");
+    check(first && second, "missing provider");
     struct Listener final : demo::b::IServiceBListener {
         std::promise<demo::b::Event> changed;
         void onChanged(demo::b::Event event) override { changed.set_value(event); }
     };
     auto listener = std::make_shared<Listener>();
     auto received = listener->changed.get_future();
-    const auto token = first.registerListener(listener);
-    check(first.set(-17) == -17, "set failed");
+    const auto token = first->registerListener(listener).value();
+    check(first->set(-17).value() == -17, "set failed");
     check(received.wait_for(3s) == std::future_status::ready, "typed event not delivered");
     const auto event = received.get();
     check(event.subscription == token && event.value == -17, "incorrect event payload");
-    check(first.subscribe() == token && first.subscriberCount() == 1,
+    check(first->subscribe().value() == token && first->subscriberCount().value() == 1,
           "duplicate subscription leaked");
-    check(!second.unsubscribe(token) && first.subscriberCount() == 1,
+    check(!second->unsubscribe(token).value() && first->subscriberCount().value() == 1,
           "other client removed subscription");
-    check(first.unregisterListener(token) && first.subscriberCount() == 0, "owner could not unsubscribe");
-    second.subscribe();
+    check(first->unregisterListener(token).value() && first->subscriberCount().value() == 0,
+          "owner could not unsubscribe");
+    second->subscribe().value();
     c.stop();
     const auto deadline = std::chrono::steady_clock::now() + 3s;
-    while (first.subscriberCount() != 0) {
+    while (first->subscriberCount().value() != 0) {
         check(std::chrono::steady_clock::now() < deadline, "service did not clean dead subscriber");
         std::this_thread::sleep_for(10ms);
     }

@@ -16,3 +16,11 @@ void Handler::sendMessage(Message msg) {
     }
     looper_.getQueue().enqueue(std::move(msg));
 }
+
+bool Handler::sendMessageDelayed(int what, std::chrono::milliseconds delay, std::string payload) {
+    return looper_.getQueue().enqueueDelayed(Message{what, std::move(payload), this}, delay);
+}
+
+void Handler::removeMessages(int what) {
+    looper_.getQueue().remove(this, what);
+}

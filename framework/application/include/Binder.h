@@ -2,6 +2,39 @@
 #include "Process.h"
 
 namespace ipc::rpc {
+// Adapt the throwing synchronous transport and codecs at the typed API boundary.
+template<class F>
+auto asResult(F operation) -> Result<decltype(operation())> {
+    try {
+        return operation();
+    } catch (const Error& error) {
+        return Failure{error.code(), error.what(), error.status(), error.transport(), error.payload()};
+    } catch (const std::invalid_argument& error) {
+        return Failure{ErrorCode::InvalidArgument, error.what(), Status::InvalidRequest, {}, {}};
+    }
+}
+
+template<class T, class Encode>
+Reply encodeReply(Result<T> result, Encode encode) {
+    if (auto error = result.error()) {
+        auto status = error->status;
+        if (status == Status::Ok) {
+            switch (error->code) {
+            case ErrorCode::InvalidArgument:
+                status = Status::InvalidRequest;
+                break;
+            case ErrorCode::Remote:
+                status = Status::InternalError;
+                break;
+            default:
+                status = Status::Unavailable;
+            }
+        }
+        return {status, error->payload};
+    }
+    return {Status::Ok, encode(result.value())};
+}
+
 // Only Binder constructs a remote handle. Events and calls use the same
 // resolved address, even if a provider later re-registers under the same name.
 class Remote final {
@@ -104,11 +137,20 @@ class Binder final {
     }
 
     template<class Api>
-    typename Api::Proxy getService(const std::string& name = Api::name) const {
-        auto address = process_.resolve(name);
-        if (address.service != Api::id)
-            throw std::invalid_argument("resolved service has a different API");
-        return getPeer<Api>(address.endpoint);
+    Result<std::shared_ptr<typename Api::Proxy>>
+    tryGetService(const std::string& name = Api::name) const {
+        return asResult([&] {
+            auto address = process_.resolve(name);
+            if (address.service != Api::id)
+                throw std::invalid_argument("resolved service has a different API");
+            return std::make_shared<typename Api::Proxy>(Remote(process_, address));
+        });
+    }
+
+    template<class Api>
+    std::shared_ptr<typename Api::Proxy> getService(const std::string& name = Api::name) const {
+        auto result = tryGetService<Api>(name);
+        return result.ok() ? result.value() : nullptr;
     }
 
     // Reverse RPC uses the caller id supplied by the Driver, never a peer socket.
@@ -124,6 +166,7 @@ class Binder final {
     void onDisconnect(std::function<void(EndpointId)> handler) const {
         process_.onDisconnect(std::move(handler));
     }
+    bool stopRequested() const { return process_.stopRequested(); }
     void waitForSignal() const { process_.waitForSignal(); }
 
   private:

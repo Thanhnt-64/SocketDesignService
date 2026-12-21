@@ -13,11 +13,24 @@ class ServiceA final : public IService {
     explicit ServiceA(ipc::rpc::Binder binder);
     ~ServiceA() override;
     void run(const std::string& mode);
-    std::int32_t ping(std::int32_t value) override;
+    ipc::rpc::Result<std::int32_t> ping(std::int32_t value) override;
 
   private:
+    // Only wakes the owner thread. A synchronous Resolve must not block the Looper.
+    class DiscoveryHandler final : public Handler {
+      public:
+        using Handler::Handler;
+        void waitForRetry();
+
+      private:
+        void handleMessage(const Message&) override;
+        std::mutex mutex_;
+        std::condition_variable ready_;
+        bool due_ = false;
+    };
     ipc::rpc::Binder binder_;
     Looper looper_;
+    DiscoveryHandler discovery_{looper_};
     ValueHandler pingHandler_{looper_};
     ValueHandler changeHandler_{looper_};
     std::shared_ptr<ServiceBListener> listener_ =

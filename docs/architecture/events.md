@@ -26,10 +26,11 @@ policy khi subscriber chậm và cleanup. Demo giới hạn 128 subscribers, m�
 cho mỗi endpoint; subscribe lặp trả cùng token. Unsubscribe từ endpoint khác
 không xóa token của chủ sở hữu. Driver PeerDisconnected khiến B xóa subscriber.
 
-**Service A** cài observer trước Subscribe, buffer tối đa 64 early events tới khi
-nhận token, kiểm tra source endpoint/service/operation/token rồi đưa sang Handler.
-Adapter giới hạn 64 message đang chờ và lịch sử 64 giá trị. Stop observer cục bộ
-trước Unsubscribe để bỏ event đã bay trên mạng nhưng tới muộn.
+**Service A** giữ `ServiceBListener`. Proxy cài tuyến local trước Subscribe.
+Framework lọc nguồn, service và operation. Listener giữ tối đa 64 event đến
+sớm, kiểm tra token rồi chuyển giá trị sang `ValueHandler`. Handler giới hạn
+64 giá trị đang chờ và lưu giá trị gần nhất đã xử lý. A vô hiệu hóa listener
+trước khi gọi `unregisterListener(token)`.
 
 **RPC** chỉ cung cấp một event sink generic trên executor riêng, kiểm tra envelope,
 source/destination của event hệ thống và fail pending calls khi peer mất kết nối.
@@ -43,8 +44,10 @@ subscriber đã xử lý.
 list hoặc hiểu event payload. Event có requestId=0, không được coi là response theo request ID. Riêng event
 hệ thống PeerDisconnected chủ động fail các call đang chờ peer đó. Callback cần kết quả trả về phải là một Request theo chiều ngược lại.
 
-Replacing/clearing handler vô hiệu hóa task chưa bắt đầu, không hủy callback đang
-chạy. Executor phải sống lâu hơn handler/Endpoint. Demo shutdown theo thứ tự:
-clear sink và close Endpoint; join business executor; quit/drain Looper khi Handler
-còn sống; drain I/O và join threads trước khi hủy contexts. Không có reconnect,
-replay, durable queue hoặc đảm bảo exactly-once qua process crash.
+Gỡ tuyến nhận không hủy callback đã bắt đầu. A bảo vệ truy cập tới Handler
+bằng mutex của listener, gọi quit và join trước khi hủy Handler.
+Xem [vòng đời service](service-lifecycle.md).
+
+Hiện chưa tự phục hồi subscription hoặc replay event sau khi mất kết nối.
+[Đặc tả recovery](recovery.md) phân biệt nhu cầu đăng ký local với token
+remote theo phiên. Service tự phân phối một signal cho nhiều Manager khi cần.

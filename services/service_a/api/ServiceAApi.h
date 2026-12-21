@@ -10,7 +10,7 @@ inline constexpr ipc::OperationId pingOperation = 7;
 class Proxy final : public ipc::rpc::ServiceProxy<IService> {
   public:
     using ServiceProxy::ServiceProxy;
-    std::int32_t ping(std::int32_t value) override;
+    ipc::rpc::Result<std::int32_t> ping(std::int32_t value) override;
 };
 
 class Stub final : public ipc::rpc::ServiceStub<demo::a::IService> {

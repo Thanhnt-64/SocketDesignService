@@ -13,15 +13,16 @@ std::shared_ptr<ServiceB> ServiceB::create(ipc::rpc::Binder binder) {
     });
     return service;
 }
-std::int32_t ServiceB::add(std::int32_t a, std::int32_t b) {
+ipc::rpc::Result<std::int32_t> ServiceB::add(std::int32_t a, std::int32_t b) {
     IPC_LOG_DEBUG("API add a=" << a << " b=" << b);
     const auto sum = std::int64_t(a) + b;
     if (sum < std::numeric_limits<std::int32_t>::min() ||
         sum > std::numeric_limits<std::int32_t>::max())
-        throw std::invalid_argument("addition overflow");
+        return ipc::rpc::Failure{ipc::rpc::ErrorCode::InvalidArgument, "addition overflow",
+                                 ipc::Status::InvalidRequest, {}, {}};
     return static_cast<std::int32_t>(sum);
 }
-std::int32_t ServiceB::set(std::int32_t value) {
+ipc::rpc::Result<std::int32_t> ServiceB::set(std::int32_t value) {
     IPC_LOG_INFO("Publish changed value=" << value);
     std::unordered_map<ipc::EndpointId, std::uint64_t> peers;
     {
@@ -34,20 +35,21 @@ std::int32_t ServiceB::set(std::int32_t value) {
     }
     return value;
 }
-std::uint64_t ServiceB::subscribe() {
+ipc::rpc::Result<std::uint64_t> ServiceB::subscribe() {
     const auto peer = ipc::rpc::Binder::callingPeer();
     std::lock_guard<std::mutex> lock(mutex_);
     auto found = subscribers_.find(peer);
     if (found != subscribers_.end())
         return found->second;
     if (subscribers_.size() >= 128 || !next_)
-        throw std::runtime_error("subscription limit");
+        return ipc::rpc::Failure{ipc::rpc::ErrorCode::ResourceLimit, "subscription limit",
+                                 ipc::Status::Unavailable, {}, {}};
     const auto id = next_++;
     IPC_LOG_INFO("Subscribe peer=" << peer << " token=" << id);
     subscribers_.emplace(peer, id);
     return id;
 }
-bool ServiceB::unsubscribe(std::uint64_t id) {
+ipc::rpc::Result<bool> ServiceB::unsubscribe(std::uint64_t id) {
     const auto peer = ipc::rpc::Binder::callingPeer();
     std::lock_guard<std::mutex> lock(mutex_);
     auto found = subscribers_.find(peer);
@@ -57,7 +59,7 @@ bool ServiceB::unsubscribe(std::uint64_t id) {
     subscribers_.erase(found);
     return true;
 }
-std::int32_t ServiceB::subscriberCount() {
+ipc::rpc::Result<std::int32_t> ServiceB::subscriberCount() {
     std::lock_guard<std::mutex> lock(mutex_);
     return static_cast<std::int32_t>(subscribers_.size());
 }
@@ -66,7 +68,7 @@ void ServiceB::peerDisconnected(ipc::EndpointId peer) {
     IPC_LOG_INFO("Cleanup disconnected peer=" << peer);
     subscribers_.erase(peer);
 }
-std::int32_t ServiceB::callPeer(std::int32_t value) {
+ipc::rpc::Result<std::int32_t> ServiceB::callPeer(std::int32_t value) {
     const auto peer = ipc::rpc::Binder::callingPeer();
     return binder_.getPeer<a::Api>(peer).ping(value);
 }

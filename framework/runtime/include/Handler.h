@@ -15,6 +15,8 @@ class Handler {
 
     void sendMessage(int what, std::string payload = {});
     void sendMessage(Message msg);
+    bool sendMessageDelayed(int what, std::chrono::milliseconds delay, std::string payload = {});
+    void removeMessages(int what);
 
     virtual void handleMessage(const Message& msg) = 0;
 

@@ -20,6 +20,17 @@ Driver → Proxy B → ServiceBListener::onChanged() → changeHandler_ ┘     
 - Service B quản lý subscriber, token và dọn subscriber khi peer mất kết nối.
   B dùng luồng RPC sẵn có, không tạo Looper riêng.
 
+## Hẹn message và tìm service
+
+`Handler::sendMessageDelayed(what, delay, payload)` dùng `steady_clock` và trả
+`false` nếu delay âm, quá lớn hoặc queue đang dừng. Message có deadline sớm
+hơn đánh thức Looper. Deadline bằng nhau giữ thứ tự thêm vào queue.
+`removeMessages(what)` chỉ xóa message đang chờ trên chính Handler đó.
+Callback đã bắt đầu vẫn chạy. `quit()` giữ message đã đến hạn và bỏ timer tương lai.
+
+A dùng thêm DiscoveryHandler trên cùng Looper. Khi B chưa đăng ký, Handler
+hẹn đánh thức luồng chính sau 200 ms. Xem [đặc tả discovery](recovery.md).
+
 ## Đăng ký và dừng
 
 A giữ listener bằng shared_ptr. Proxy giữ weak_ptr và cài tuyến nhận sự kiện

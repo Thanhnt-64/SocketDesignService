@@ -48,11 +48,22 @@ def finish(p, timeout=10):
 try:
     driver = start('driver', 0)
     port = int(wait_line(driver, 'READY driver ').split()[-1])
+    canceled = start('service_a', port, '--test', 'canceled')
+    wait_line(canceled, 'WAITING demo.b')
+    canceled.terminate()
+    finish(canceled, timeout=3)
+    assert not any(line.startswith('PASS') for line in canceled.lines)
+    client = start('service_a', port)
+    wait_line(client, 'WAITING demo.b')
+    # Leave B absent for more than two retry intervals.
+    time.sleep(.5)
+    assert client.poll() is None, client.lines
     provider = start('service_b', port)
     wait_line(provider, 'READY service_b ')
-    client = start('service_a', port)
     wait_line(client, 'PASS service_a ')
     finish(client)
+    assert sum(line.startswith('PASS service_a ') for line in client.lines) == 1
+    print('PASS cancel discovery and bind once when provider starts late')
     print('PASS three-process API, reverse API, event -> Handler/Looper, unsubscribe')
 
     graceful = start('service_a', port, '--linger', 'graceful')

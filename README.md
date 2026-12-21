@@ -4,6 +4,13 @@ IPC C++17 mô phỏng mô hình Binder: **mọi request, response và event gi�
 process đều đi qua Driver**. Service không mở kết nối trực tiếp tới service khác.
 Transport dùng standalone Asio (`asio.hpp`), không dùng Boost.
 
+## Trạng thái triển khai
+
+[Đặc tả kết nối, discovery và phục hồi IPC](docs/architecture/recovery.md)
+mô tả Phase 1 đã triển khai và các giai đoạn tiếp theo. A có thể khởi động
+sau Driver nhưng trước B. Khi B chưa đăng ký, A in `WAITING demo.b` và
+thử lại sau 200 ms. SIGTERM dừng quá trình chờ. Driver vẫn cần chạy trước A/B.
+
 ## Các layer
 
 ```text
@@ -13,7 +20,7 @@ framework/rpc/        IService, Proxy, Stub, Endpoint, Result, Error
 framework/runtime/    Handler, Looper, MessageQueue
 framework/application/ Binder, Process, runService
 driver/              Driver V1: sessions, registry, routing, disconnect
-services/service_a/   api/ cho Ping, implementation và Observer
+services/service_a/   api/ cho Ping, implementation và listener của B
 services/service_b/   api/ cho phép tính và sự kiện, implementation quản lý subscription
 tests/               runtime, protocol, transport, rpc, driver, integration
 docs/                Architecture và các bản phác thảo lưu trữ
@@ -56,21 +63,29 @@ READY hoặc chạy callback của ứng dụng. Trong phương thức `ServiceA
 
 ```cpp
 auto service = binder_.getService<demo::b::Api>();
-demo::b::IService& api = service;
-auto sum = api.add(20, 22);
+if (!service)
+    return;
+auto sum = service->add(20, 22);
+if (sum.ok())
+    std::cout << sum.value() << std::endl;
+else
+    std::cerr << sum.error()->message << std::endl;
 ```
 
+`getService<Api>()` trả `shared_ptr` hoặc `nullptr` nếu tra cứu thất bại.
+Dùng `tryGetService<Api>()` để phân biệt lỗi trong cùng lần tra cứu.
+A chỉ retry khi `code == ErrorCode::Remote` và `status == Status::NotFound`.
 Binder kiểm tra ID khi tra tên. B gọi ngược bằng
 `binder.getPeer<demo::a::Api>(peer).ping(value)` với ID do Driver xác thực.
-Service A sở hữu Looper, luồng xử lý và hai Handler cho ping và sự kiện.
-`service.registerListener(listener_)` cài callback cục bộ và đăng ký với B qua Driver.
-`service.unregisterListener(token)` gỡ callback và hủy subscription.
+Service A sở hữu Looper, luồng xử lý và các Handler cho ping, sự kiện và retry.
+`service->registerListener(listener_)` cài callback cục bộ và đăng ký với B qua Driver.
+`service->unregisterListener(token)` gỡ callback và hủy subscription.
 Xem [vòng đời component trong service](docs/architecture/service-lifecycle.md).
 
 `binder.unpublish<demo::b::Api>()` gỡ tên ở Driver và gỡ Stub cục bộ.
 Có thể dùng `binder.publish<demo::b::Api>(port, implementation)` để đăng ký
-lại trên cùng phiên. `proxy.linkToDeath(callback)` trả về token để hủy bằng
-`proxy.unlinkToDeath(token)`. Callback chạy khi nhận thông báo mất kết nối
+lại trên cùng phiên. `proxy->linkToDeath(callback)` trả về token để hủy bằng
+`proxy->unlinkToDeath(token)`. Callback chạy khi nhận thông báo mất kết nối
 của endpoint từ Driver, kể cả khi endpoint đó phục vụ nhiều API.
 Việc gỡ một tên riêng lẻ không kích hoạt callback này.
 
@@ -146,8 +161,8 @@ Chi tiết: [Protocol](docs/architecture/protocol.md),
 [Driver](docs/architecture/driver.md), [Subscription](docs/architecture/events.md).
 
 Protocol V1 không tương thích packet text/42-byte cũ; Driver demo cũ đã bỏ.
-Chưa có auto-reconnect/retry, persisted subscriptions hoặc event replay qua
-reconnect. Timeout không hủy business operation đã bắt đầu.
+Retry chỉ áp dụng cho lần tìm B đầu tiên. Chưa có tự động reconnect Driver,
+rebind Proxy, khôi phục subscription hoặc phát lại event. Timeout không hủy business operation đã bắt đầu.
 
 ## Sanitizer
 

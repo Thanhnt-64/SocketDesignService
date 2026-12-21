@@ -26,8 +26,10 @@ void Process::start(unsigned short port, ServiceId id, const std::string& name) 
     port_ = port;
     started_ = true;
     signals_.async_wait([this](asio::error_code ec, int) {
-        if (!ec)
+        if (!ec) {
+            signaled_ = true;
             signal_.set_value();
+        }
     });
     endpoint_->setEventHandler(business_.get_executor(),
                                [this](const ProtocolMessage& event) { dispatch(event); })

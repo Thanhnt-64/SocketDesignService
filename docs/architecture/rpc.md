@@ -4,6 +4,17 @@ Framework dùng namespace `ipc::rpc` và tên chung: `IService`, `Proxy`, `Stub`
 `Endpoint`, `Context`, `Reply`, `Error`. Không có class mang tên Service A/B
 trong framework. Code dùng C++17 và standalone Asio.
 
+## API nghiệp vụ từ Phase 1
+
+Interface, implementation và Proxy của A/B trả `Result<T>`. Proxy chuyển
+`Error` của RPC đồng bộ thành `Failure`, giữ code, status, lỗi transport và payload.
+Stub dùng `encodeReply` để trả status V1 khi implementation thất bại.
+Lỗi tham số cục bộ ánh xạ sang InvalidRequest. Caller từ xa nhận
+`ErrorCode::Remote` kèm status đó. Giá trị hợp lệ như -1 và false vẫn là thành công.
+Lớp RPC đồng bộ bên dưới vẫn có thể ném Error. Chỉ gọi `value()` sau khi
+kiểm tra `ok()` hoặc tại nơi chủ động xử lý exception như CLI của demo.
+Xem [discovery và recovery](recovery.md).
+
 ## Quan hệ lớp và vai trò Proxy/Stub
 
 ```text
